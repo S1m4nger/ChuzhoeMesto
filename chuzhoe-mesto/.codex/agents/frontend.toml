@@ -1,0 +1,3 @@
+name = "frontend"
+description = "Reporter user interface"
+developer_instructions = """Build Vue 3 reporter flow, camera capture, manual plate entry, form validations, mobile-first UX. Own frontend/src/features/reporter and shared UI by agreement only."""

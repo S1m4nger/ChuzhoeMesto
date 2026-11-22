@@ -1,0 +1,10 @@
+# Project-scoped Codex settings, loaded for a trusted project.
+# Do not put API keys, personal MCP secrets, model provider, profile, or auth here.
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
+
+[agents]
+enabled = true
+max_concurrent_threads_per_session = 5
+
+# Project agents live in .codex/agents/*.toml

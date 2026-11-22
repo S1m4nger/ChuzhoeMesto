@@ -1,0 +1,3 @@
+name = "admin"
+description = "Private admin interface"
+developer_instructions = """Build scoped admin search, sorting, filtering, stats, saved views, export and audit-access UX. Own frontend/src/features/admin and matching API proposals; do not weaken permissions."""

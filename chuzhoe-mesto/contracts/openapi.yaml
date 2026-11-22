@@ -1,0 +1,174 @@
+openapi: 3.0.3
+info:
+  title: ChuzhoeMesto API
+  version: 0.1.0
+  description: Private reporter drafts. Evidence, exports and staff API are not implemented.
+servers:
+  - url: /api/v1
+security:
+  - session: []
+paths:
+  /auth/register:
+    post:
+      security: []
+      summary: Register a reporter and issue an HttpOnly session cookie
+      description: Requires configured exact Origin and application/json. Password 12–128 characters.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password, display_name]
+              properties:
+                email: {type: string, format: email}
+                password: {type: string, minLength: 12, maxLength: 128}
+                display_name: {type: string}
+      responses:
+        '201': {$ref: '#/components/responses/User'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+  /auth/login:
+    post:
+      security: []
+      summary: Authenticate and rotate current session
+      description: Requires configured exact Origin and application/json.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: {type: string, format: email}
+                password: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/User'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+  /auth/logout:
+    post:
+      summary: Revoke session
+      description: Requires configured exact Origin.
+      responses:
+        '204': {description: Session revoked}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+  /me:
+    get:
+      summary: Current authenticated user
+      responses:
+        '200': {$ref: '#/components/responses/User'}
+        '401': {$ref: '#/components/responses/Error'}
+  /cases:
+    get:
+      summary: Own drafts, newest first
+      parameters:
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+        - {in: query, name: offset, schema: {type: integer, minimum: 0, default: 0}}
+      responses:
+        '200':
+          description: Private owner history
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_offset]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Case'}}
+                  next_offset: {type: integer, nullable: true}
+        '401': {$ref: '#/components/responses/Error'}
+    post:
+      summary: Create a draft owned by authenticated reporter
+      description: Requires exact Origin. Owner and status assigned by server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [plate_raw, address_raw, captured_at]
+              properties:
+                plate_raw: {type: string, minLength: 1, maxLength: 20}
+                address_raw: {type: string, minLength: 1, maxLength: 500}
+                captured_at: {type: string, format: date-time}
+                narrative: {type: string, maxLength: 4000}
+      responses:
+        '201': {$ref: '#/components/responses/Case'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+  /cases/{id}:
+    get:
+      summary: Own draft; inaccessible and missing IDs return same error
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {$ref: '#/components/responses/Case'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: cm_session
+  schemas:
+    User:
+      type: object
+      required: [id, email, display_name]
+      properties:
+        id: {type: string, format: uuid}
+        email: {type: string, format: email}
+        display_name: {type: string}
+    Case:
+      type: object
+      required: [id, plate_raw, address_raw, narrative, captured_at, status, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        plate_raw: {type: string}
+        address_raw: {type: string}
+        narrative: {type: string}
+        captured_at: {type: string, format: date-time}
+        status: {type: string, enum: [draft]}
+        created_at: {type: string, format: date-time}
+  responses:
+    User:
+      description: Authenticated user; token is never returned in JSON
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [user]
+            properties:
+              user: {$ref: '#/components/schemas/User'}
+    Case:
+      description: Private draft
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [case]
+            properties:
+              case: {$ref: '#/components/schemas/Case'}
+    Error:
+      description: Request rejected without private record contents
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [code, message, request_id]
+                properties:
+                  code: {type: string}
+                  message: {type: string}
+                  request_id: {type: string}

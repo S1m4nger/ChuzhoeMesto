@@ -1,0 +1,55 @@
+# Credentials / local overrides
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+**/secrets/
+credentials.json
+service-account*.json
+# Codex private/local settings; shared config and role definitions ARE versioned
+.codex/config.local.toml
+.codex/config.*.local.toml
+.codex/local/
+.codex/.cache/
+.codex/session*/
+.codex/history*/
+.codex/auth.json
+.codex/logs/
+AGENTS.local.md
+# IDE / OS / personal
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+# App builds and packages
+node_modules/
+dist/
+build/
+coverage/
+*.log
+*.test
+*.out
+bin/
+tmp/
+.cache/
+# Sensitive app data
+uploads/
+storage/
+private/
+exports/
+reports/
+*.sqlite
+*.sqlite3
+*.db
+# Python if used for tooling
+__pycache__/
+.venv/
+.pytest_cache/
+# local docker volumes
+.volumes/
