@@ -4,6 +4,7 @@ import { ApiError, request, uploadPhoto, type CaseDraft, type PhotoCategory, typ
 import DraftFields, { type DraftForm } from './features/reporter/DraftFields.vue'
 import EvidencePanel from './features/reporter/EvidencePanel.vue'
 import PhotoPicker from './features/reporter/PhotoPicker.vue'
+import SubmissionPanel from './features/reporter/SubmissionPanel.vue'
 
 const path = ref(window.location.pathname)
 const user = ref<User | null>(null)
@@ -200,6 +201,23 @@ function applyCase(item: CaseDraft) {
   }
 }
 
+function applySubmission(item: CaseDraft, message: string) {
+  if (!user.value || path.value !== `/cases/${item.id}`) return
+  applyCase(item)
+  notice.value = message
+}
+
+function caseStatus(status: string) {
+  switch (status) {
+    case 'draft': return 'Черновик'
+    case 'ready': return 'Пакет готов'
+    case 'submitted_by_user': return 'Отправка отмечена'
+    case 'external_response_recorded': return 'Получение ответа отмечено'
+    case 'archived': return 'В архиве'
+    default: return 'Статус недоступен'
+  }
+}
+
 function localInput(value: string) {
   const captured = new Date(value)
   return new Date(captured.getTime() - captured.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
@@ -254,6 +272,10 @@ function previewFailure(reason: unknown) {
 
 function focusPhotos() {
   document.getElementById('evidence-heading')?.focus()
+}
+
+function focusSubmission() {
+  document.getElementById('submission-heading')?.focus()
 }
 
 function formatTime(value: string) {
@@ -371,8 +393,8 @@ onUnmounted(() => window.removeEventListener('popstate', onPopState))
         <section v-else-if="isDetail" class="content-narrow" aria-labelledby="detail-heading">
           <a href="/cases" class="back-link" @click.prevent="go('/cases')">← Мои черновики</a>
           <p class="eyebrow">Сообщение о предполагаемом нарушении</p>
-          <h1 id="detail-heading">Ваш черновик</h1>
-          <p v-if="loading" role="status">Загружаем черновик…</p>
+          <h1 id="detail-heading">{{ selected?.status === 'draft' ? 'Ваш черновик' : 'Ваше обращение' }}</h1>
+          <p v-if="loading" role="status">Загружаем карточку…</p>
           <template v-else-if="selected">
             <form v-if="editing" class="panel" @submit.prevent="saveEdits">
               <h2>Редактирование черновика</h2>
@@ -390,10 +412,13 @@ onUnmounted(() => window.removeEventListener('popstate', onPopState))
             </form>
             <article v-else class="panel">
               <div class="case-top">
-                <span class="badge">Черновик</span>
-                <div v-if="selected.status === 'draft'" class="action-row">
-                  <a class="primary button-link" href="#evidence-heading" @click.prevent="focusPhotos">{{ (selected.evidence?.length ?? 0) < 2 ? 'Добавить фото' : 'Посмотреть фото' }}</a>
-                  <button type="button" class="secondary" :disabled="busy" @click="startEditing">Редактировать черновик</button>
+                <span class="badge">{{ caseStatus(selected.status) }}</span>
+                <div class="action-row">
+                  <template v-if="selected.status === 'draft'">
+                    <a class="primary button-link" href="#evidence-heading" @click.prevent="focusPhotos">{{ (selected.evidence?.length ?? 0) < 2 ? 'Добавить фото' : 'Посмотреть фото' }}</a>
+                    <button type="button" class="secondary" :disabled="busy" @click="startEditing">Редактировать черновик</button>
+                  </template>
+                  <a v-if="['draft', 'ready', 'submitted_by_user', 'external_response_recorded'].includes(selected.status)" class="secondary button-link" href="#submission-heading" @click.prevent="focusSubmission">К пакету обращения</a>
                 </div>
               </div>
               <dl class="details">
@@ -407,9 +432,9 @@ onUnmounted(() => window.removeEventListener('popstate', onPopState))
               </dl>
             </article>
             <EvidencePanel v-if="!editing" :key="selected.id" :item="selected" :pending="pendingPhotos?.id === selected.id ? pendingPhotos.files : undefined" :disabled="busy" @busy="busy = $event" @updated="applyCase" @failure="previewFailure" />
+            <SubmissionPanel v-if="!editing" :key="`${selected.id}:${selected.revision}`" :item="selected" :disabled="busy" @busy="busy = $event" @updated="applySubmission" @failure="previewFailure" @refresh="loadPage()" />
           </template>
           <button v-if="error && !editing" type="button" class="secondary" @click="loadPage()">Повторить загрузку</button>
-          <aside class="message info">Это личный черновик сообщения о предполагаемом нарушении. Подготовка пакета обращения появится на следующем этапе. Обращение не отправлено.</aside>
         </section>
 
         <section v-else aria-labelledby="cases-heading">
@@ -426,10 +451,10 @@ onUnmounted(() => window.removeEventListener('popstate', onPopState))
           <ul v-else class="case-list">
             <li v-for="item in drafts" :key="item.id">
               <a :href="`/cases/${item.id}`" class="panel case-card" @click.prevent="go(`/cases/${item.id}`)">
-                <div class="case-top"><span class="plate">{{ item.plate_raw }}</span><span class="badge">Черновик</span></div>
+                <div class="case-top"><span class="plate">{{ item.plate_raw }}</span><span class="badge">{{ caseStatus(item.status) }}</span></div>
                 <h2>{{ item.address_raw }}</h2>
                 <p class="muted">Наблюдение: {{ formatTime(item.captured_at) }}</p>
-                <span class="card-action">Открыть черновик <span aria-hidden="true">→</span></span>
+                <span class="card-action">{{ item.status === 'draft' ? 'Открыть черновик' : 'Открыть обращение' }} <span aria-hidden="true">→</span></span>
               </a>
             </li>
           </ul>

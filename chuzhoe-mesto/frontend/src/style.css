@@ -110,3 +110,10 @@ footer { max-width: 1088px; margin: auto; padding: 22px 0 30px; border-top: 1px 
 
 .photo-sources { margin-top: 8px; }
 .photo-filename { overflow-wrap: anywhere; }
+
+.badge { white-space: normal; }
+.submission-panel { margin-top: 36px; }
+.submission-text { padding: 16px; border: 1px solid #dce3da; border-radius: 8px; overflow-wrap: anywhere; }
+.submission-confirm { display: flex; align-items: flex-start; gap: 10px; }
+.submission-confirm input { width: auto; margin: 4px 0 0; }
+.submission-outcome { margin-top: 22px; }

@@ -13,6 +13,7 @@ Prefix `/api/v1`. HTTPS required beyond localhost. JSON except upload/export. Se
 | GET | `/cases/{id}` | owner/scoped staff | Detail; staff access audited |
 | PATCH | `/cases/{id}` | owner while draft | Update manual plate/address/details |
 | POST | `/cases/{id}/evidence` | owner while draft | Limited multipart upload or presigned private upload |
+| GET | `/cases/{id}/submission-preview` | owner | Review current facts and missing materials |
 | POST | `/cases/{id}/finalize` | owner | Validate completeness; generate draft |
 | GET | `/cases/{id}/package` | owner | Download private ZIP with text + attachments |
 | POST | `/cases/{id}/submission-status` | owner | Self-reported external send/answer; no automatic claim |

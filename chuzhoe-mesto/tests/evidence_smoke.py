@@ -6,12 +6,15 @@ case records and accepted photos remain in the selected test installation.
 """
 
 import binascii
+import hashlib
 import http.cookiejar
+import io
 import json
 import os
 import struct
 import uuid
 import zlib
+from zipfile import ZipFile
 from datetime import datetime, timezone
 from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, Request, build_opener
@@ -149,6 +152,9 @@ def main():
                  case["revision"], expected=(400, 413, 415))
     alice.upload(case_id, "wide", image, case["revision"], expected=400,
                  extra_fields={"private_object_key": "forged/client/key"})
+    incomplete, _ = alice.expect("GET", f"{path}/submission-preview", 200)
+    check(len(incomplete["missing"]) == 2, "preview must identify both missing photo categories")
+    alice.expect("POST", f"{path}/finalize", 409, {"revision": case["revision"], "confirmed": True})
     before_upload = case["revision"]
     case = alice.upload(case_id, "wide", image, before_upload)["case"]
     check(case["revision"] > before_upload, "upload must increment revision")
@@ -184,12 +190,48 @@ def main():
     case = alice.upload(case_id, "wide", image, case["revision"])["case"]
     reloaded, _ = alice.expect("GET", path, 200)
     check(len(reloaded["case"]["evidence"]) == 2, "both photos must survive detail reload")
+    review, _ = alice.expect("GET", f"{path}/submission-preview", 200)
+    check("А001АА00" in review["text"] and not review["missing"] and review["revision"] == case["revision"], "preview must match current facts")
+    bob.expect("GET", f"{path}/submission-preview", 404)
+    anonymous.expect("GET", f"{path}/submission-preview", 401)
+    alice.expect("GET", f"{path}/package", 409)
+    confirmation = {"revision": case["revision"], "confirmed": True}
+    bob.expect("POST", f"{path}/finalize", 404, confirmation)
+    alice.expect("POST", f"{path}/finalize", 403, confirmation, origin=None)
+    alice.expect("POST", f"{path}/finalize", (400, 409), {**confirmation, "confirmed": False})
+    alice.expect("POST", f"{path}/finalize", 409, {**confirmation, "revision": before_upload})
+    ready, _ = alice.expect("POST", f"{path}/finalize", 200, confirmation)
+    case = ready["case"]
+    check(case["status"] == "ready" and case["revision"] > confirmation["revision"], "confirmation must finalize the case")
+    alice.expect("PATCH", path, 409, {**edit, "revision": case["revision"]})
+    bob.expect("GET", f"{path}/package", 404)
+    anonymous.expect("GET", f"{path}/package", 401)
+    raw, headers = alice.expect("GET", f"{path}/package", 200)
+    check(headers.get("Content-Type") == "application/zip" and "attachment" in headers.get("Content-Disposition", ""),
+          "package must download as ZIP")
+    with ZipFile(io.BytesIO(raw)) as archive:
+        check(set(archive.namelist()) == {"complaint.txt", "complaint.html", "evidence.json", "photos/wide.png", "photos/plate.png"},
+              "package must contain only the expected entries")
+        check("А001АА00" in archive.read("complaint.txt").decode(), "export must contain the reviewed plate")
+        check(all(archive.read(f"photos/{kind}.png") == image for kind in ("wide", "plate")), "export must preserve original bytes")
+        index = json.loads(archive.read("evidence.json"))
+        check({entry["kind"] for entry in index["photos"]} == {"wide", "plate"}, "index must identify both photos")
+        check(all(entry["sha256"] == hashlib.sha256(archive.read(entry["filename"])).hexdigest()
+                  for entry in index["photos"]), "index hashes must match the packaged originals")
+    status_path = f"{path}/submission-status"
+    alice.expect("POST", status_path, 409, {"revision": case["revision"], "status": "external_response_recorded"})
+    status = {"revision": case["revision"], "status": "submitted_by_user"}
+    bob.expect("POST", status_path, 404, status)
+    submitted, _ = alice.expect("POST", status_path, 200, status)
+    check(submitted["case"]["status"] == "submitted_by_user", "submission status must be user-reported")
+    result, _ = alice.expect("POST", status_path, 200, {"revision": submitted["case"]["revision"], "status": "external_response_recorded"})
+    check(result["case"]["status"] == "external_response_recorded", "external response must be recordable")
     preview_url = case["evidence"][0]["preview_url"]
     alice.expect("POST", "/api/v1/auth/logout", 204)
     alice.expect("GET", preview_url, 401)
     bob.expect("POST", "/api/v1/auth/logout", 204)
     print(f"PASS: {CHECKS} evidence assertions; draft revisions, coordinates, private uploads, "
-          "image limits, metadata stripping, owner isolation, deletion and logout")
+          "image limits, owner isolation, finalization, ZIP and external status")
 
 
 if __name__ == "__main__":

@@ -54,6 +54,8 @@ type Server struct {
 	limiter   rateLimiter
 	uploads   rateLimiter
 	images    chan struct{}
+	downloads rateLimiter
+	archives  chan struct{}
 	storage   ObjectStore
 }
 type rateWindow struct {
@@ -92,7 +94,7 @@ func (l *rateLimiter) allowN(key string, now time.Time, limit int) bool {
 	return true
 }
 func New(db *pgxpool.Pool, cfg Config, stores ...ObjectStore) http.Handler {
-	s := &Server{db: db, cfg: cfg, hashes: make(chan struct{}, 2), dummyHash: hashPassword("non-user-dummy-password"), images: make(chan struct{}, 2)}
+	s := &Server{db: db, cfg: cfg, hashes: make(chan struct{}, 2), dummyHash: hashPassword("non-user-dummy-password"), images: make(chan struct{}, 2), archives: make(chan struct{}, 2)}
 	if len(stores) > 0 {
 		s.storage = stores[0]
 	}
@@ -126,6 +128,10 @@ func New(db *pgxpool.Pool, cfg Config, stores ...ObjectStore) http.Handler {
 	mux.HandleFunc("POST /api/v1/cases/{id}/evidence", s.uploadEvidence)
 	mux.HandleFunc("GET /api/v1/cases/{id}/evidence/{eid}/preview", s.previewEvidence)
 	mux.HandleFunc("DELETE /api/v1/cases/{id}/evidence/{eid}", s.deleteEvidence)
+	mux.HandleFunc("GET /api/v1/cases/{id}/submission-preview", s.submissionPreview)
+	mux.HandleFunc("POST /api/v1/cases/{id}/finalize", s.finalizeCase)
+	mux.HandleFunc("GET /api/v1/cases/{id}/package", s.downloadPackage)
+	mux.HandleFunc("POST /api/v1/cases/{id}/submission-status", s.recordSubmissionStatus)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 404, "not_found", "Ресурс недоступен")
 	})

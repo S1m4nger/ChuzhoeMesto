@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: ChuzhoeMesto API
   version: 0.1.0
-  description: Private reporter drafts with editable facts, optional coordinates and private photo previews. Exports and staff API are not implemented.
+  description: Private reporter drafts with editable facts, optional coordinates and private photo previews. Includes owner confirmation, ZIP download, and self-reported submission status. Staff API is planned.
 servers:
   - url: /api/v1
 security:
@@ -143,6 +143,8 @@ paths:
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
   /cases/{id}/evidence:
     post:
       summary: Upload one private photo to a draft
@@ -212,7 +214,95 @@ paths:
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
+  /cases/{id}/submission-preview:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+    get:
+      summary: Review current facts and required photos before confirmation
+      responses:
+        '200':
+          description: Private preview and list of missing materials
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [text, missing, revision]
+                properties:
+                  text: {type: string}
+                  missing: {type: array, items: {type: string}}
+                  revision: {type: integer, minimum: 1}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /cases/{id}/finalize:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+    post:
+      summary: Confirm a complete draft and prepare it for export
+      description: Exact Origin and current revision required. This changes the draft to ready and locks editing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, confirmed]
+              properties:
+                revision: {type: integer, minimum: 1}
+                confirmed: {type: boolean, enum: [true]}
+      responses:
+        '200': {$ref: '#/components/responses/Case'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /cases/{id}/package:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+    get:
+      summary: Download the audited private ZIP of a confirmed case
+      description: Requires both unexpired original photos. The archive includes the reviewed text, an HTML document and an evidence index.
+      responses:
+        '200':
+          description: ZIP attachment, Cache-Control no-store
+          content:
+            application/zip:
+              schema: {type: string, format: binary}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /cases/{id}/submission-status:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+    post:
+      summary: Record a user's own report of submission or response
+      description: Exact Origin and current revision required. Allowed transitions are ready → submitted_by_user → external_response_recorded. No external submission is performed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, status]
+              properties:
+                revision: {type: integer, minimum: 1}
+                status: {type: string, enum: [submitted_by_user, external_response_recorded]}
+      responses:
+        '200': {$ref: '#/components/responses/Case'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
 components:
+  parameters:
+    CaseId: {in: path, name: id, required: true, schema: {type: string, format: uuid}}
   securitySchemes:
     session:
       type: apiKey
@@ -235,7 +325,7 @@ components:
         address_raw: {type: string}
         narrative: {type: string}
         captured_at: {type: string, format: date-time}
-        status: {type: string, enum: [draft]}
+        status: {type: string, enum: [draft, ready, submitted_by_user, external_response_recorded, archived]}
         created_at: {type: string, format: date-time}
         revision: {type: integer, minimum: 1}
         latitude: {type: number, nullable: true}
