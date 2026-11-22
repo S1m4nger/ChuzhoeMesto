@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ApiError, request, type CaseDraft, type User } from './api'
+import DraftFields, { type DraftForm } from './features/reporter/DraftFields.vue'
+import EvidencePanel from './features/reporter/EvidencePanel.vue'
 
 const path = ref(window.location.pathname)
 const user = ref<User | null>(null)
@@ -17,7 +19,12 @@ const localNow = () => {
   const now = new Date()
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }
-const draft = reactive({ plate_raw: '', address_raw: '', captured_at: localNow(), narrative: '' })
+const emptyForm = (): DraftForm => ({ plate_raw: '', address_raw: '', captured_at: localNow(), narrative: '', latitude: null, longitude: null })
+const draft = reactive<DraftForm>(emptyForm())
+const edit = reactive<DraftForm>(emptyForm())
+const editing = ref(false)
+const editRevision = ref(0)
+const editConflict = ref(false)
 const isRegister = computed(() => path.value === '/register')
 const isNew = computed(() => path.value === '/new')
 const isDetail = computed(() => /^\/cases\/[^/]+$/.test(path.value))
@@ -27,7 +34,10 @@ function clearPrivateState() {
   drafts.value = []
   selected.value = null
   nextOffset.value = null
-  Object.assign(draft, { plate_raw: '', address_raw: '', captured_at: localNow(), narrative: '' })
+  editing.value = false
+  editConflict.value = false
+  Object.assign(edit, emptyForm())
+  Object.assign(draft, emptyForm())
 }
 
 function showError(reason: unknown) {
@@ -48,6 +58,8 @@ async function loadPage(append = false) {
   const current = ++navigation
   error.value = ''
   selected.value = null
+  editing.value = false
+  editConflict.value = false
   if (!user.value || isNew.value) {
     loading.value = false
     return
@@ -130,7 +142,7 @@ async function saveDraft() {
       ...draft,
       captured_at: new Date(draft.captured_at).toISOString(),
     })
-    Object.assign(draft, { plate_raw: '', address_raw: '', captured_at: localNow(), narrative: '' })
+    Object.assign(draft, emptyForm())
     navigation++
     loading.value = false
     window.history.pushState({}, '', `/cases/${encodeURIComponent(result.case.id)}`)
@@ -142,6 +154,62 @@ async function saveDraft() {
   } finally {
     busy.value = false
   }
+}
+
+function applyCase(item: CaseDraft) {
+  if (user.value && path.value === `/cases/${item.id}`) selected.value = item
+}
+
+function localInput(value: string) {
+  const captured = new Date(value)
+  return new Date(captured.getTime() - captured.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+}
+
+function startEditing() {
+  if (!selected.value || busy.value) return
+  const item = selected.value
+  Object.assign(edit, {
+    plate_raw: item.plate_raw, address_raw: item.address_raw, narrative: item.narrative,
+    captured_at: localInput(item.captured_at),
+    latitude: item.latitude ?? null, longitude: item.longitude ?? null,
+  })
+  editRevision.value = item.revision
+  editConflict.value = false
+  editing.value = true
+  error.value = ''
+  notice.value = ''
+}
+
+async function saveEdits() {
+  if (!selected.value || busy.value) return
+  const id = selected.value.id
+  const current = navigation
+  busy.value = true
+  error.value = ''
+  try {
+    const result = await request<{ case: CaseDraft }>(`/cases/${id}`, {
+      ...edit,
+      captured_at: edit.captured_at === localInput(selected.value.captured_at) ? selected.value.captured_at : new Date(edit.captured_at).toISOString(),
+      revision: editRevision.value,
+    }, 'PATCH')
+    if (current === navigation) {
+      applyCase(result.case)
+      editing.value = false
+      editConflict.value = false
+      notice.value = 'Изменения черновика сохранены.'
+    }
+  } catch (reason) {
+    if (current === navigation) {
+      if (reason instanceof ApiError && reason.status === 409) editConflict.value = true
+      showError(reason)
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
+function previewFailure(reason: unknown) {
+  if (reason instanceof ApiError && reason.status === 401) showError(reason)
 }
 
 function formatTime(value: string) {
@@ -232,20 +300,7 @@ onUnmounted(() => window.removeEventListener('popstate', onPopState))
           <p class="lead">Опишите наблюдаемые факты. Госномер вводится вручную; проверьте каждый символ.</p>
           <form class="panel" @submit.prevent="saveDraft">
             <fieldset :disabled="busy">
-              <label for="plate">Госномер, указанный вами
-                <input id="plate" v-model="draft.plate_raw" name="plate_raw" required maxlength="20" autocomplete="off" spellcheck="false" />
-              </label>
-              <label for="address">Адрес наблюдения
-                <textarea id="address" v-model="draft.address_raw" name="address_raw" required maxlength="500" rows="2"></textarea>
-              </label>
-              <label for="captured-at">Дата и время наблюдения
-                <input id="captured-at" v-model="draft.captured_at" name="captured_at" type="datetime-local" required aria-describedby="time-help" />
-              </label>
-              <p id="time-help" class="field-help">Время в часовом поясе вашего устройства.</p>
-              <label for="narrative">Что вы наблюдали <span class="optional">(необязательно)</span>
-                <textarea id="narrative" v-model="draft.narrative" name="narrative" maxlength="4000" rows="5" aria-describedby="narrative-help"></textarea>
-              </label>
-              <p id="narrative-help" class="field-help">Укажите только проверенные вами сведения. Не добавляйте лишние персональные данные.</p>
+              <DraftFields :form="draft" prefix="new" />
               <button class="primary" type="submit">{{ busy ? 'Сохраняем…' : 'Сохранить черновик' }}</button>
             </fieldset>
           </form>
@@ -257,18 +312,40 @@ onUnmounted(() => window.removeEventListener('popstate', onPopState))
           <p class="eyebrow">Сообщение о предполагаемом нарушении</p>
           <h1 id="detail-heading">Ваш черновик</h1>
           <p v-if="loading" role="status">Загружаем черновик…</p>
-          <article v-else-if="selected" class="panel">
-            <span class="badge">Черновик</span>
-            <dl class="details">
-              <dt>Госномер, указанный вами</dt><dd class="plate">{{ selected.plate_raw }}</dd>
-              <dt>Адрес наблюдения</dt><dd>{{ selected.address_raw }}</dd>
-              <dt>Дата и время наблюдения</dt><dd>{{ formatTime(selected.captured_at) }}</dd>
-              <dt>Ваше описание</dt><dd class="preserve-space">{{ selected.narrative || 'Описание не добавлено' }}</dd>
-              <dt>Сохранён</dt><dd>{{ formatTime(selected.created_at) }}</dd>
-            </dl>
-          </article>
-          <button v-if="error" type="button" class="secondary" @click="loadPage()">Повторить загрузку</button>
-          <aside class="message info">Это личный черновик. Фотографии, редактирование и подготовка пакета обращения появятся на следующих этапах. Обращение не отправлено.</aside>
+          <template v-else-if="selected">
+            <form v-if="editing" class="panel" @submit.prevent="saveEdits">
+              <h2>Редактирование черновика</h2>
+              <fieldset :disabled="busy">
+                <DraftFields :form="edit" prefix="edit" />
+                <div v-if="editConflict" class="message info" role="status">
+                  <p>Черновик изменился в другой вкладке. Ваши правки сохранены в форме, но не записаны на сервер. Для продолжения загрузите актуальную версию; это сбросит введённые правки.</p>
+                  <button type="button" class="secondary" @click="loadPage()">Загрузить актуальную версию и сбросить правки</button>
+                </div>
+                <div class="action-row">
+                  <button type="submit" class="primary" :disabled="editConflict">{{ busy ? 'Сохраняем…' : 'Сохранить изменения' }}</button>
+                  <button type="button" class="secondary" @click="editing = false; error = ''">Отменить редактирование</button>
+                </div>
+              </fieldset>
+            </form>
+            <article v-else class="panel">
+              <div class="case-top">
+                <span class="badge">Черновик</span>
+                <button v-if="selected.status === 'draft'" type="button" class="secondary" :disabled="busy" @click="startEditing">Редактировать черновик</button>
+              </div>
+              <dl class="details">
+                <dt>Госномер, указанный вами</dt><dd class="plate">{{ selected.plate_raw }}</dd>
+                <dt>Адрес наблюдения</dt><dd>{{ selected.address_raw }}</dd>
+                <dt v-if="selected.latitude != null && selected.longitude != null">Координаты, добавленные вами</dt>
+                <dd v-if="selected.latitude != null && selected.longitude != null">{{ selected.latitude }}, {{ selected.longitude }}</dd>
+                <dt>Дата и время наблюдения</dt><dd>{{ formatTime(selected.captured_at) }}</dd>
+                <dt>Ваше описание</dt><dd class="preserve-space">{{ selected.narrative || 'Описание не добавлено' }}</dd>
+                <dt>Сохранён</dt><dd>{{ formatTime(selected.created_at) }}</dd>
+              </dl>
+            </article>
+            <EvidencePanel v-if="!editing" :key="selected.id" :item="selected" :disabled="busy" @busy="busy = $event" @updated="applyCase" @failure="previewFailure" />
+          </template>
+          <button v-if="error && !editing" type="button" class="secondary" @click="loadPage()">Повторить загрузку</button>
+          <aside class="message info">Это личный черновик сообщения о предполагаемом нарушении. Подготовка пакета обращения появится на следующем этапе. Обращение не отправлено.</aside>
         </section>
 
         <section v-else aria-labelledby="cases-heading">

@@ -19,6 +19,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"chuzhoe-mesto/backend/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -32,13 +33,17 @@ type User struct {
 	DisplayName string `json:"display_name"`
 }
 type Case struct {
-	ID         string    `json:"id"`
-	PlateRaw   string    `json:"plate_raw"`
-	AddressRaw string    `json:"address_raw"`
-	Narrative  string    `json:"narrative"`
-	CapturedAt time.Time `json:"captured_at"`
-	Status     string    `json:"status"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID         string     `json:"id"`
+	PlateRaw   string     `json:"plate_raw"`
+	AddressRaw string     `json:"address_raw"`
+	Narrative  string     `json:"narrative"`
+	CapturedAt time.Time  `json:"captured_at"`
+	Status     string     `json:"status"`
+	CreatedAt  time.Time  `json:"created_at"`
+	Revision   int        `json:"revision"`
+	Latitude   *float64   `json:"latitude,omitempty"`
+	Longitude  *float64   `json:"longitude,omitempty"`
+	Evidence   []Evidence `json:"evidence"`
 }
 type requestKey struct{}
 type Server struct {
@@ -47,6 +52,9 @@ type Server struct {
 	hashes    chan struct{}
 	dummyHash string
 	limiter   rateLimiter
+	uploads   rateLimiter
+	images    chan struct{}
+	storage   ObjectStore
 }
 type rateWindow struct {
 	start time.Time
@@ -57,7 +65,8 @@ type rateLimiter struct {
 	entries map[string]rateWindow
 }
 
-func (l *rateLimiter) allow(key string, now time.Time) bool {
+func (l *rateLimiter) allow(key string, now time.Time) bool { return l.allowN(key, now, 10) }
+func (l *rateLimiter) allowN(key string, now time.Time, limit int) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.entries == nil {
@@ -75,22 +84,31 @@ func (l *rateLimiter) allow(key string, now time.Time) bool {
 		}
 		v = rateWindow{start: now}
 	}
-	if v.count >= 10 {
+	if v.count >= limit {
 		return false
 	}
 	v.count++
 	l.entries[key] = v
 	return true
 }
-func New(db *pgxpool.Pool, cfg Config) http.Handler {
-	s := &Server{db: db, cfg: cfg, hashes: make(chan struct{}, 2), dummyHash: hashPassword("non-user-dummy-password")}
+func New(db *pgxpool.Pool, cfg Config, stores ...ObjectStore) http.Handler {
+	s := &Server{db: db, cfg: cfg, hashes: make(chan struct{}, 2), dummyHash: hashPassword("non-user-dummy-password"), images: make(chan struct{}, 2)}
+	if len(stores) > 0 {
+		s.storage = stores[0]
+	}
+	if s.cfg.EvidenceRetentionDays == 0 {
+		s.cfg.EvidenceRetentionDays = 30
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { respond(w, 200, map[string]string{"status": "ok"}) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 		var ready bool
-		err := db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=1)`).Scan(&ready)
+		err := db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=$1)`, migrations.Latest).Scan(&ready)
+		if err == nil && ready && s.storage != nil {
+			err = s.storage.Ready(ctx)
+		}
 		if err != nil || !ready {
 			fail(w, r, 503, "not_ready", "Сервис ещё не готов")
 			return
@@ -104,6 +122,10 @@ func New(db *pgxpool.Pool, cfg Config) http.Handler {
 	mux.HandleFunc("POST /api/v1/cases", s.createCase)
 	mux.HandleFunc("GET /api/v1/cases", s.listCases)
 	mux.HandleFunc("GET /api/v1/cases/{id}", s.getCase)
+	mux.HandleFunc("PATCH /api/v1/cases/{id}", s.patchCase)
+	mux.HandleFunc("POST /api/v1/cases/{id}/evidence", s.uploadEvidence)
+	mux.HandleFunc("GET /api/v1/cases/{id}/evidence/{eid}/preview", s.previewEvidence)
+	mux.HandleFunc("DELETE /api/v1/cases/{id}/evidence/{eid}", s.deleteEvidence)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 404, "not_found", "Ресурс недоступен")
 	})
@@ -114,7 +136,7 @@ func New(db *pgxpool.Pool, cfg Config) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 		r = r.WithContext(ctx)
 		if r.Method != "GET" && r.Method != "HEAD" && r.Method != "OPTIONS" && r.Header.Get("Origin") != cfg.WebOrigin {
@@ -360,20 +382,12 @@ func (s *Server) createCase(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var in struct {
-		PlateRaw   string    `json:"plate_raw"`
-		AddressRaw string    `json:"address_raw"`
-		Narrative  string    `json:"narrative"`
-		CapturedAt time.Time `json:"captured_at"`
-	}
+	var in caseInput
 	if !decode(w, r, &in) {
 		return
 	}
-	in.PlateRaw = strings.TrimSpace(in.PlateRaw)
-	in.AddressRaw = strings.TrimSpace(in.AddressRaw)
-	plate := normalizePlate(in.PlateRaw)
-	if !validText(in.PlateRaw, 1, 20) || plate == "" || !validText(in.AddressRaw, 1, 500) || !validText(in.Narrative, 0, 4000) || in.CapturedAt.IsZero() || in.CapturedAt.After(time.Now().Add(5*time.Minute)) {
-		fail(w, r, 400, "invalid_input", "Проверьте номер, адрес, время и описание")
+	if in.Revision != 0 || !in.valid() {
+		fail(w, r, 400, "invalid_input", "Проверьте номер, адрес, время, описание и координаты")
 		return
 	}
 	tx, err := s.db.Begin(r.Context())
@@ -382,8 +396,7 @@ func (s *Server) createCase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
-	var c Case
-	err = tx.QueryRow(r.Context(), `INSERT INTO cases(creator_id,plate_raw,plate_normalized,address_raw,address_normalized,narrative,captured_at) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id::text,plate_raw,address_raw,narrative,captured_at,case_status,created_at`, u.ID, in.PlateRaw, plate, in.AddressRaw, strings.ToLower(in.AddressRaw), in.Narrative, in.CapturedAt).Scan(&c.ID, &c.PlateRaw, &c.AddressRaw, &c.Narrative, &c.CapturedAt, &c.Status, &c.CreatedAt)
+	c, err := scanCase(tx.QueryRow(r.Context(), `INSERT INTO cases(creator_id,plate_raw,plate_normalized,address_raw,address_normalized,narrative,captured_at,latitude,longitude) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+caseSelect, u.ID, in.PlateRaw, normalizePlate(in.PlateRaw), in.AddressRaw, strings.ToLower(in.AddressRaw), in.Narrative, in.CapturedAt, in.Latitude, in.Longitude))
 	if err == nil {
 		_, err = tx.Exec(r.Context(), `INSERT INTO case_events(case_id,actor_id,event_type) VALUES($1,$2,'created')`, c.ID, u.ID)
 	}
@@ -431,15 +444,16 @@ func (s *Server) listCases(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
-	rows, err := tx.Query(r.Context(), `SELECT id::text,plate_raw,address_raw,narrative,captured_at,case_status,created_at FROM cases WHERE creator_id=$1 AND deleted_at IS NULL ORDER BY created_at DESC,id DESC LIMIT $2 OFFSET $3`, u.ID, limit+1, offset)
+	rows, err := tx.Query(r.Context(), `SELECT id::text,plate_raw,address_raw,narrative,captured_at,case_status,created_at,revision,NULL::float8,NULL::float8 FROM cases WHERE creator_id=$1 AND deleted_at IS NULL ORDER BY created_at DESC,id DESC LIMIT $2 OFFSET $3`, u.ID, limit+1, offset)
 	if err != nil {
 		internal(w, r)
 		return
 	}
 	items := make([]Case, 0)
 	for rows.Next() {
-		var c Case
-		if err = rows.Scan(&c.ID, &c.PlateRaw, &c.AddressRaw, &c.Narrative, &c.CapturedAt, &c.Status, &c.CreatedAt); err != nil {
+		c, e := scanCase(rows)
+		err = e
+		if err != nil {
 			break
 		}
 		items = append(items, c)
@@ -478,13 +492,16 @@ func (s *Server) getCase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
-	var c Case
-	err = tx.QueryRow(r.Context(), `SELECT id::text,plate_raw,address_raw,narrative,captured_at,case_status,created_at FROM cases WHERE id=$1 AND creator_id=$2 AND deleted_at IS NULL`, id, u.ID).Scan(&c.ID, &c.PlateRaw, &c.AddressRaw, &c.Narrative, &c.CapturedAt, &c.Status, &c.CreatedAt)
+	c, err := readCase(r.Context(), tx, id, u.ID, false)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, r, 404, "case_not_found", "Запись недоступна")
 		return
 	}
 	if err != nil {
+		internal(w, r)
+		return
+	}
+	if err = loadEvidence(r.Context(), tx, &c); err != nil {
 		internal(w, r)
 		return
 	}

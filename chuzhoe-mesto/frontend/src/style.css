@@ -89,3 +89,21 @@ footer { max-width: 1088px; margin: auto; padding: 22px 0 30px; border-top: 1px 
   .panel { padding: 24px; }
   footer { margin: 0 20px; }
 }
+.action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.location-tools { padding: 0 0 24px; }
+.location-tools .small { margin-top: 0; }
+.location-tools .action-row + .small { margin-top: 12px; }
+.evidence-section { margin-top: 36px; }
+.evidence-section > h2 { display: flex; justify-content: space-between; gap: 12px; }
+.evidence-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.evidence-card { min-width: 0; padding: 22px; }
+.evidence-card h3 { margin-top: 0; font-size: 17px; }
+.evidence-preview { display: block; width: 100%; max-height: 340px; object-fit: contain; background: #f3f5ef; border-radius: 8px; }
+.evidence-card input[type="file"] { font-size: 12px; padding: 8px; }
+.evidence-card .small { margin-top: 12px; overflow-wrap: anywhere; }
+.error-text, .danger { color: #842d27; }
+.remove-confirm { border-top: 1px solid #dce1da; padding-top: 14px; }
+@media (max-width: 600px) {
+  .evidence-grid { grid-template-columns: 1fr; }
+  .action-row > button { max-width: 100%; }
+}

@@ -245,6 +245,14 @@ func TestPostgresMigrationRoundtrip(t *testing.T) {
 	if err := migrations.Run(ctx, db, "down"); err != nil {
 		t.Fatal(err)
 	}
+	// Reversing migration 002 must preserve the existing initial schema and records.
+	var latest int
+	if err := db.QueryRow(ctx, `SELECT max(version) FROM schema_migrations`).Scan(&latest); err != nil || latest != 1 {
+		t.Fatal("latest-only rollback", latest, err)
+	}
+	if err := migrations.Run(ctx, db, "down"); err != nil {
+		t.Fatal(err)
+	}
 	var exists bool
 	if err := db.QueryRow(ctx, `SELECT to_regclass(current_schema()||'.users') IS NOT NULL`).Scan(&exists); err != nil || exists {
 		t.Fatal("rollback tables", exists, err)

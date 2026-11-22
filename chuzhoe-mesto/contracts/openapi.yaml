@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: ChuzhoeMesto API
   version: 0.1.0
-  description: Private reporter drafts. Evidence, exports and staff API are not implemented.
+  description: Private reporter drafts with editable facts, optional coordinates and private photo previews. Exports and staff API are not implemented.
 servers:
   - url: /api/v1
 security:
@@ -99,6 +99,8 @@ paths:
                 address_raw: {type: string, minLength: 1, maxLength: 500}
                 captured_at: {type: string, format: date-time}
                 narrative: {type: string, maxLength: 4000}
+                latitude: {type: number, nullable: true, minimum: -90, maximum: 90}
+                longitude: {type: number, nullable: true, minimum: -180, maximum: 180}
       responses:
         '201': {$ref: '#/components/responses/Case'}
         '400': {$ref: '#/components/responses/Error'}
@@ -113,6 +115,103 @@ paths:
         '200': {$ref: '#/components/responses/Case'}
         '401': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
+    patch:
+      summary: Replace editable draft facts using the current revision
+      description: Requires exact Origin. Both coordinates must be provided together or both null; only drafts can be edited. A stale revision gives 409.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [plate_raw, address_raw, captured_at, revision]
+              properties:
+                plate_raw: {type: string, minLength: 1, maxLength: 20}
+                address_raw: {type: string, minLength: 1, maxLength: 500}
+                narrative: {type: string, maxLength: 4000}
+                captured_at: {type: string, format: date-time}
+                latitude: {type: number, nullable: true, minimum: -90, maximum: 90}
+                longitude: {type: number, nullable: true, minimum: -180, maximum: 180}
+                revision: {type: integer, minimum: 1}
+      responses:
+        '200': {$ref: '#/components/responses/Case'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /cases/{id}/evidence:
+    post:
+      summary: Upload one private photo to a draft
+      description: Exact Origin required. JPEG or PNG only, maximum 8 MiB per file, at most 24 million pixels and 8192 pixels per side. One photo per category. Returns the updated case/revision. No original object keys or public URLs.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file, evidence_type, revision]
+              properties:
+                file: {type: string, format: binary}
+                evidence_type: {type: string, enum: [wide, plate]}
+                revision: {type: integer, minimum: 1}
+      responses:
+        '201': {$ref: '#/components/responses/Case'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /cases/{id}/evidence/{evidenceId}/preview:
+    get:
+      summary: Audited private JPEG preview, available only to the owner
+      description: Re-encoded thumbnail at most 1200 pixels per side. EXIF removed. Originals are never served by this route. Expired, inaccessible and missing records return 404.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: evidenceId, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Private preview with Cache-Control no-store
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /cases/{id}/evidence/{evidenceId}:
+    delete:
+      summary: Remove a photo from an own draft
+      description: Exact Origin and current case revision required. Blob cleanup is retried by the cleanup command.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: evidenceId, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision]
+              properties:
+                revision: {type: integer, minimum: 1}
+      responses:
+        '200': {$ref: '#/components/responses/Case'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
     session:
@@ -129,7 +228,7 @@ components:
         display_name: {type: string}
     Case:
       type: object
-      required: [id, plate_raw, address_raw, narrative, captured_at, status, created_at]
+      required: [id, plate_raw, address_raw, narrative, captured_at, status, created_at, revision]
       properties:
         id: {type: string, format: uuid}
         plate_raw: {type: string}
@@ -138,6 +237,21 @@ components:
         captured_at: {type: string, format: date-time}
         status: {type: string, enum: [draft]}
         created_at: {type: string, format: date-time}
+        revision: {type: integer, minimum: 1}
+        latitude: {type: number, nullable: true}
+        longitude: {type: number, nullable: true}
+        evidence: {type: array, items: {$ref: '#/components/schemas/Evidence'}}
+    Evidence:
+      type: object
+      required: [id, evidence_type, mime, byte_size, created_at, expires_at, preview_url]
+      properties:
+        id: {type: string, format: uuid}
+        evidence_type: {type: string, enum: [wide, plate]}
+        mime: {type: string, enum: [image/jpeg, image/png]}
+        byte_size: {type: integer, maximum: 8388608}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        preview_url: {type: string, description: Same-origin API path to the private JPEG thumbnail}
   responses:
     User:
       description: Authenticated user; token is never returned in JSON

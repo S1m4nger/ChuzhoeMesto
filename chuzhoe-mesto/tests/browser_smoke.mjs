@@ -28,6 +28,14 @@ try {
   })
   await page.getByRole('link', { name: 'Мои черновики', exact: true }).click()
   await page.getByRole('link', { name: 'Создать черновик', exact: true }).click()
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: { getCurrentPosition: (_success, failure) => failure({ code: 1, message: 'Synthetic denial' }) },
+    })
+  })
+  await page.getByRole('button', { name: 'Добавить моё местоположение', exact: true }).click()
+  await page.getByText(/Не удалось получить местоположение\. Укажите адрес вручную/).waitFor()
   await page.getByLabel('Госномер, указанный вами').fill('А000АА00')
   await page.getByLabel('Адрес наблюдения').fill('Тестовый город, Примерная улица, 1')
   await page.getByLabel('Что вы наблюдали', { exact: false }).fill('Синтетический черновик для проверки.')
@@ -37,9 +45,37 @@ try {
   assert.equal(await page.locator('dd.plate').textContent(), 'А000АА00')
   releaseList()
   await page.unrouteAll({ behavior: 'wait' })
+  await page.getByRole('button', { name: 'Редактировать черновик', exact: true }).click()
+  await page.getByLabel('Госномер, указанный вами').fill('А001АА00')
+  await page.getByLabel('Адрес наблюдения').fill('Тестовый город, Примерная улица, 2')
+  await page.getByRole('button', { name: 'Сохранить изменения', exact: true }).click()
+  await page.locator('dd.plate').filter({ hasText: 'А001АА00' }).waitFor()
+
+  const photo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAInRFWHRDb21tZW50AHN5bnRoZXRpYy1wcml2YXRlLW1ldGFkYXRhRC4HhgAAABFJREFUeJxj+M/AwPAfjIAYAB3wA/3T0H0mAAAAAElFTkSuQmCC', 'base64')
+  const widePreview = page.getByRole('img', { name: 'Общий план, загружено вами', exact: true })
+  const platePreview = page.getByRole('img', { name: 'Госномер крупным планом, загружено вами', exact: true })
+  const upload = async (label, button) => {
+    await page.getByLabel(label, { exact: true }).setInputFiles({ name: 'synthetic.png', mimeType: 'image/png', buffer: photo })
+    await page.getByRole('button', { name: button, exact: true }).click()
+  }
+  await upload('Фото общего плана', 'Загрузить общий план')
+  await widePreview.waitFor()
+  await upload('Фото госномера', 'Загрузить фото госномера')
+  await platePreview.waitFor()
+  await widePreview.evaluate(image => image.decode())
+  await platePreview.evaluate(image => image.decode())
+  assert.ok(await widePreview.evaluate(image => image.complete && image.naturalWidth > 0))
+  assert.ok(await platePreview.evaluate(image => image.complete && image.naturalWidth > 0))
+  await page.getByRole('button', { name: 'Удалить общий план', exact: true }).click()
+  await page.getByRole('button', { name: 'Подтвердить удаление', exact: true }).click()
+  await page.getByLabel('Фото общего плана', { exact: true }).waitFor()
+  await upload('Фото общего плана', 'Загрузить общий план')
+  await widePreview.waitFor()
   await page.reload()
   await page.locator('dd.plate').waitFor()
-  assert.equal(await page.locator('dd.plate').textContent(), 'А000АА00')
+  assert.equal(await page.locator('dd.plate').textContent(), 'А001АА00')
+  await widePreview.waitFor()
+  await platePreview.waitFor()
   assert.equal(await page.evaluate(() => Object.keys(localStorage).length), 0)
   assert.ok((await context.cookies()).some(cookie => cookie.httpOnly && cookie.sameSite === 'Lax'))
   await page.getByRole('button', { name: 'Выйти', exact: true }).click()
@@ -47,7 +83,7 @@ try {
   await page.goto(`${baseURL}/cases`)
   await page.getByRole('heading', { name: 'Войти в кабинет' }).waitFor()
   assert.deepEqual(errors, [])
-  console.log('PASS: mobile browser registration → delayed navigation → create → reload → logout; no JS errors')
+  console.log('PASS: mobile browser registration → denied GPS/manual address → delayed navigation → create/edit → private photos → delete/reupload → reload → logout; no JS errors')
 } finally {
   await browser.close()
 }

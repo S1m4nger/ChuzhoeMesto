@@ -42,7 +42,17 @@ func run() error {
 	if db.Ping(ping) != nil {
 		return errors.New("database unavailable")
 	}
-	server := &http.Server{Addr: cfg.HTTPAddr, Handler: app.New(db, cfg), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 * 1024}
+	store, err := app.NewObjectStore(cfg)
+	if err != nil {
+		return err
+	}
+	var handler http.Handler
+	if store != nil {
+		handler = app.New(db, cfg, store)
+	} else {
+		handler = app.New(db, cfg)
+	}
+	server := &http.Server{Addr: cfg.HTTPAddr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 * 1024}
 	done := make(chan error, 1)
 	go func() { done <- server.ListenAndServe() }()
 	slog.Info("API listening", "addr", cfg.HTTPAddr)
