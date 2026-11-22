@@ -8,7 +8,7 @@ type Outcome = 'submitted_by_user' | 'external_response_recorded'
 const props = defineProps<{ item: CaseDraft; disabled: boolean }>()
 const emit = defineEmits<{ updated: [item: CaseDraft, notice: string]; failure: [reason: unknown]; busy: [value: boolean]; refresh: [] }>()
 
-const officialPortal = 'https://мвд.рф/'
+const officialPortal = 'https://мвд.рф/request_main'
 const preview = ref<Preview>()
 const confirmed = ref(false)
 const action = ref<'preview' | 'finalize' | 'download' | 'outcome'>()
@@ -147,10 +147,10 @@ function downloadPackage() {
     </template>
 
     <template v-else>
-      <p class="muted">Скачайте текст и фотографии. Для самостоятельной отправки откройте «Для граждан» → «Приём обращений» на сайте МВД.</p>
+      <p class="muted">Скачайте текст и фотографии. Для самостоятельной отправки откройте официальный сервис приёма обращений МВД. Приложение не отправляет обращение за вас.</p>
       <div class="action-row">
         <button type="button" class="primary" :disabled="disabled" @click="downloadPackage">{{ action === 'download' ? 'Готовим ZIP…' : 'Скачать ZIP' }}</button>
-        <a class="secondary button-link" :href="officialPortal" target="_blank" rel="noopener noreferrer">Открыть сайт МВД</a>
+        <a class="secondary button-link" :href="officialPortal" target="_blank" rel="noopener noreferrer">Открыть приём обращений МВД</a>
       </div>
       <p v-if="item.status !== 'ready'" class="small muted">Статус указан вами вручную. МВД не передаёт сюда подтверждения или ответы.</p>
       <div v-if="item.status === 'ready' || item.status === 'submitted_by_user'" class="submission-outcome">

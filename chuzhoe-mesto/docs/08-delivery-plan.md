@@ -1,69 +1,49 @@
-# Delivery plan: easiest to hardest
+# Delivery plan for the demo
 
-The plan below incorporates the «ЧужоеМесто» brief provided by the product owner. Ship one stage at a time, preserve reporter privacy, and do not present an unverified report as a proven violation. Current implementation status is noted so work starts at the first incomplete stage.
+Scope decision: the demo is a standalone web app. A MAX bot/platform integration and new AI checks are postponed until the end. The existing optional local plate OCR remains as-is and is not a release requirement for the non-AI demo flow. An admin console is not required by the product brief.
 
-## Stage 0 — Baseline and acceptance (small)
+## 1. Core capture and draft — implemented
 
-**Status: mostly complete.** Read and update the complete product scope in `docs/00-scope.md`. Keep CI, synthetic test data and the current private reporter flow as baseline. Resolve decisions listed in the scope before choosing external services or MAX behavior.
+- Create a private draft with reporter-entered plate and description.
+- The observation time is prefilled from the device clock, shown in the device time zone, and editable.
+- Request location only after the user action. Offer manual address entry and a reverse-geocoded address suggestion; disclose that Nominatim receives the coordinates and IP; keep the suggestion editable and show OpenStreetMap attribution.
+- Require two separate evidence categories: wide view (vehicle and accessible-space sign/marking) and plate close-up. Mobile offers camera/gallery choices; desktop offers file selection. Validate supported format and size, preserve private originals, and allow retake/replacement while the draft is editable.
+- Permission denial, unavailable GPS, or geocoder failure must leave manual completion possible.
 
-**Acceptance:** requirements, current behavior and non-goals are documented; tests continue to run without live official services.
+## 2. Review, complaint package, and self-submission — implemented
 
-## Stage 1 — User-facing clarity and legal warning (small)
+- Validate required case facts and both photo categories before package preparation.
+- Show the complaint text for review, warn the user to provide truthful information, and require explicit confirmation.
+- Prepare a private ZIP with TXT and HTML complaint, evidence manifest, and both original photos. PDF is not required for the stated demo.
+- Link directly to the official МВД intake page at `https://мвд.рф/request_main`. The reporter submits personally; never imply this app filed or delivered the complaint.
+- Keep reporter history with draft/package-ready/user-reported submission and response states. Clearly state that these are entered by the reporter, not confirmed by МВД.
 
-**Status: implemented, legal wording still needs review.** The draft form and final confirmation now warn that a knowingly false report of a crime may carry liability under Article 306 of the Criminal Code; the user must confirm they personally checked the materials. The wording is intentionally scoped and does not say that every mistaken parking report is a crime. Make clear that the app prepares materials and does not submit them.
+## 3. Automated checks and access isolation — implemented
 
-**Acceptance:** warning is visible before package confirmation; it is accessible on mobile; user must acknowledge it; no unsupported legal guarantees or claims of official receipt appear.
+- Browser/API smoke scenarios cover photo add/delete/reupload, draft edit/reload, package preparation/download, manual status updates, permission-denied fallback, and privacy boundaries.
+- API checks cover authentication, owner isolation, private uploads, finalization, exports, and CSRF/session behavior.
+- Use only synthetic or consented evidence in demos. No public evidence URLs or cross-reporter access.
 
-## Stage 2 — Capture flow, time and photo quality basics (small–medium)
+## 4. Physical-device rehearsal — outstanding
 
-**Status: partial.** Two photo categories and mobile camera/gallery UI exist. Validate actual iOS/Android behavior and improve guidance/retake path. Clarify whether capture time is recorded by the app or entered by the reporter; preserve timezone and allow correction. Add non-AI checks for file integrity, minimum dimensions, and obvious unusable input if not already covered.
+- Verify the camera/gallery chooser and file upload on current iOS Safari and Android Chrome, including actual camera capture, permission grant/denial, retake, and package download/opening.
+- Record OS/browser versions and any device-specific behavior. Browser emulation is not a substitute for this check.
+- Time a full synthetic/consented run and compare it with the 60–90 second target.
+- Have a legal reviewer confirm the false-report warning and confirm the correct official submission destination/terminology for the target region.
 
-**Acceptance:** both image roles are required; camera/gallery choice works on supported real devices; desktop uses file selection; capture time/time zone is clear; camera/location denial still permits manual completion; original evidence remains unchanged.
+## 5. AI quality checks — do last, deferred
 
-## Stage 3 — Address resolution and location provenance (medium)
+- First validate the existing browser-local plate OCR on representative, consented images; collect exact-match, false-positive, and unreadable rates.
+- Then consider sign/marking visibility checks. Define confidence and retake behavior before selecting or adding a model.
+- Keep all model output advisory, user-reviewed, and unable to establish guilt or silently overwrite user input. Do not send photos or plate data to an unapproved AI provider.
 
-**Status: first reverse-geocoding slice implemented.** After the user requests location, the app sends coordinates to OpenStreetMap Nominatim to suggest an approximate address. The UI discloses that coordinates and device IP go to the provider, shows OpenStreetMap attribution, keeps the address editable, and preserves manual entry if lookup fails. This public service is suitable only for low-volume, user-triggered requests; confirm deployment volume and provider choice before production, and keep a way to switch providers. Never make geolocation mandatory.
+## 6. MAX — out of the demo scope
 
-**Acceptance:** notice precedes location access; resolved address is editable and attributed as an estimate; manual address works if permission, GPS, network, or geocoder fails; precise coordinates are sent only after the user requests location and sees the disclosure.
+- No MAX bot or Mini App integration is needed for this demo. Revisit only if the product owner or hackathon requirements change.
 
-## Stage 4 — AI-assisted plate and sign checks (medium–large)
+## Demo acceptance
 
-**Status: first plate OCR slice implemented; sign detection remains.** Tesseract.js runs in the browser on the selected close-up and reads a Russian plate candidate. The user explicitly starts recognition, sees OCR confidence and comparison with the manual value, and chooses whether to copy the candidate. Worker, WASM and language models are served from the app; the photo is not sent to an OCR provider. This does not yet detect the plate region automatically or check the wide photo for a sign/marking. Validate OCR quality on representative, consented photos before treating the feature as useful.
-
-**Acceptance:** model output includes confidence and clear uncertainty; mismatch/unreadable/low-confidence results offer correction or retake; no automatic guilt decision or automatic filing; model cannot silently overwrite the manually entered plate; original photos are preserved; tests include blur, glare, skew, night images, Cyrillic plate symbols, absent sign, false positives and privacy boundaries. Benchmark on consented/representative images and record limitations.
-
-## Stage 5 — Statement and export completeness (medium)
-
-**Status: partial.** Editable facts and description, preview, TXT/HTML and a private ZIP already exist. Compare generated text with the brief and determine whether PDF is required for the demo. Include confirmed time/time zone, address, coordinates when consented, manual and OCR plate values as appropriate, and evidence filenames; avoid public photo URLs.
-
-**Acceptance:** preview matches exported text; facts are editable before confirmation; both originals and a manifest are included; formats open on desktop/mobile; no private storage keys leak; expiration is communicated; export is authorized and audited.
-
-## Stage 6 — Case history and user-reported outcomes (medium)
-
-**Status: basic flow implemented.** Verify that history clearly presents draft, package-ready and user-reported submission/response states, including dates and distinction from official acknowledgment. Add event/timeline detail if the existing list is insufficient.
-
-**Acceptance:** reporter sees only their cases; status transitions are consistent; user-reported status is explicitly labeled and never presented as agency-confirmed.
-
-## Stage 7 — MAX Mini App and bot instructions (large/platform-dependent)
-
-**Status: not implemented.** First make the web flow platform-ready. Then integrate MAX launch/identity according to the official platform contract. If the approved hackathon scope includes a bot, add an authorized message with package/instructions only after explicit user action and with safe delivery/retry semantics. Keep the standalone web route working.
-
-**Acceptance:** documented demo shows Mini App entry and return path; platform identity is validated server-side; no tokens or personal evidence appear in client logs; bot confirms only delivery it can actually verify; submitting an official complaint remains a user action.
-
-## Stage 8 — Real-device, security and demo rehearsal (largest release gate)
-
-**Status: automated browser/API scenarios exist; physical devices and the revised complete scope remain to be verified.** Test current iOS Safari and Android Chrome, permissions denied/granted, slow/offline upload, export opening, accessibility, authorization boundaries, retention, and MAX if integrated. Measure the 60–90 second target using a reproducible synthetic/consented scenario.
-
-**Acceptance:** successful two-account isolation tests, no leaked private media, truthful status language, recorded device/browser versions, complete end-to-end demo, and measured timing/limitations.
-
-## Hackathon demo acceptance
-
-- Reporter opens the standalone web app (and the MAX Mini App demo if agreed), creates a case, captures/selects the two guided photos, and reviews editable facts.
-- Location denial and manual address work. OCR/sign check behavior is demonstrated with both a confident and uncertain case, without asserting guilt.
-- The user sees the legal warning, confirms, downloads the package and gets clear instructions for self-submission.
-- Reporter history shows only user-entered outcome states; a second reporter cannot access the first reporter's case or evidence.
-- All demos use synthetic or explicitly consented evidence. No fake official submission receipt, bot delivery, or legal outcome is shown.
-
-## Metrics
-
-Measure median creation time against the 60–90 second target; completion and retake rates; OCR exact-match and false-positive/false-negative rates on an approved dataset; geocoder fallback rate; package success; mobile-device failures; and API p95. Record sample sizes and methodology rather than inventing targets/results.
+- A reporter can create a draft, capture/select both guided photos, request location or complete manually, review the complaint, prepare/download the ZIP, open the official МВД intake page, and record their own follow-up status.
+- A second reporter cannot access the first reporter's draft or evidence.
+- The interface never claims an official submission or outcome. All test/demo evidence is synthetic or explicitly consented.
+- Physical iOS/Android rehearsal and legal review are release checks and must be recorded before claiming the demo is fully verified.

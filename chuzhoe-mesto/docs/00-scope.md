@@ -28,7 +28,7 @@ The app must describe an alleged or possible violation, never decide guilt. A ph
 
 ## Delivery stages
 
-The ordered implementation plan is in `docs/08-delivery-plan.md`. Stages are ordered from low-complexity user-facing gaps to platform/model integration. The existing reporter flow already covers login, manual case facts, two private photo categories, optional coordinates, review, TXT/HTML/ZIP export, and user-reported outcome statuses. A first browser-local plate OCR and an explicit warning are now implemented. The following remain incomplete: automatic address resolution, sign/marking visibility checks, legal review of the warning, PDF decision, complete timestamp capture semantics, actual MAX integration, and real-device validation.
+The ordered implementation plan is in `docs/08-delivery-plan.md`. The demo is a standalone web app; MAX integration and new AI checks are deferred until the end. The reporter flow covers login, manual case facts, two private photo categories, optional coordinates with an editable reverse-geocoded address suggestion, editable observation time, review, TXT/HTML/ZIP export, direct link to the official МВД intake page, and user-reported outcome statuses. A first browser-local plate OCR and the legal warning are also present, but OCR is not needed to accept the non-AI demo flow. Remaining release checks are physical iOS/Android validation and legal review; production use of public Nominatim also requires confirming volume and provider-switch arrangements.
 
 ## Definition of done
 
@@ -38,7 +38,7 @@ The ordered implementation plan is in `docs/08-delivery-plan.md`. Stages are ord
 - A reporter can review an editable statement and download a reproducible package with text and original photos; a second reporter cannot access it.
 - History accurately distinguishes local preparation and user-reported submission from an official receipt or response.
 - The warning appears before confirmation; final legal wording is reviewed.
-- MAX demo/full integration behavior is explicit and tested; no fake bot delivery or official acknowledgment is shown.
+- For this demo, MAX bot/platform integration is explicitly out of scope; no fake bot delivery or official acknowledgment is shown.
 - Tests use synthetic or consented media, verify authorization and error cases, and do not call live official services.
 
 ## Non-goals and safeguards
@@ -51,8 +51,7 @@ The ordered implementation plan is in `docs/08-delivery-plan.md`. Stages are ord
 
 ## Open product decisions
 
-- Confirm the official destination and terminology: the brief says ГИБДД, while the current application points to МВД. Confirm the accepted official portal/deep link before release.
-- Confirm whether MAX integration for the hackathon is a demonstrable Mini App launch only, or also bot delivery of package and instructions.
-- Benchmark the browser-local plate OCR already in place on representative, consented Russian photos; select a separate sign/marking detection model and define confidence thresholds.
-- Select an address provider only after checking license, quotas, privacy notice, and availability; keep manual address as fallback.
+- Legal review of the false-report warning and confirmation that the МВД intake destination is appropriate for the target region.
+- Benchmark the existing browser-local plate OCR on representative, consented Russian photos and consider sign/marking detection after the non-AI demo flow is complete.
+- Before production geocoding, confirm Nominatim's usage limits are suitable or switch to an approved provider; keep manual address as fallback.
 - Obtain legal review of the warning about knowingly false reports and define when/where it is displayed.
