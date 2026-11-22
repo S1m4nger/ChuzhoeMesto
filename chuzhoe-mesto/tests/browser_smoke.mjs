@@ -50,6 +50,8 @@ try {
   await page.getByLabel('Адрес наблюдения').fill('Тестовый город, Примерная улица, 2')
   await page.getByRole('button', { name: 'Сохранить изменения', exact: true }).click()
   await page.locator('dd.plate').filter({ hasText: 'А001АА00' }).waitFor()
+  await page.getByRole('link', { name: 'Добавить фото', exact: true }).click()
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'evidence-heading')
 
   const photo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAInRFWHRDb21tZW50AHN5bnRoZXRpYy1wcml2YXRlLW1ldGFkYXRhRC4HhgAAABFJREFUeJxj+M/AwPAfjIAYAB3wA/3T0H0mAAAAAElFTkSuQmCC', 'base64')
   const widePreview = page.getByRole('img', { name: 'Общий план, загружено вами', exact: true })

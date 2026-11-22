@@ -212,6 +212,10 @@ function previewFailure(reason: unknown) {
   if (reason instanceof ApiError && reason.status === 401) showError(reason)
 }
 
+function focusPhotos() {
+  document.getElementById('evidence-heading')?.focus()
+}
+
 function formatTime(value: string) {
   return new Date(value).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })
 }
@@ -301,6 +305,7 @@ onUnmounted(() => window.removeEventListener('popstate', onPopState))
           <form class="panel" @submit.prevent="saveDraft">
             <fieldset :disabled="busy">
               <DraftFields :form="draft" prefix="new" />
+              <p class="field-help">После сохранения можно добавить фотографии в карточке черновика.</p>
               <button class="primary" type="submit">{{ busy ? 'Сохраняем…' : 'Сохранить черновик' }}</button>
             </fieldset>
           </form>
@@ -330,7 +335,10 @@ onUnmounted(() => window.removeEventListener('popstate', onPopState))
             <article v-else class="panel">
               <div class="case-top">
                 <span class="badge">Черновик</span>
-                <button v-if="selected.status === 'draft'" type="button" class="secondary" :disabled="busy" @click="startEditing">Редактировать черновик</button>
+                <div v-if="selected.status === 'draft'" class="action-row">
+                  <a class="primary button-link" href="#evidence-heading" @click.prevent="focusPhotos">{{ (selected.evidence?.length ?? 0) < 2 ? 'Добавить фото' : 'Посмотреть фото' }}</a>
+                  <button type="button" class="secondary" :disabled="busy" @click="startEditing">Редактировать черновик</button>
+                </div>
               </div>
               <dl class="details">
                 <dt>Госномер, указанный вами</dt><dd class="plate">{{ selected.plate_raw }}</dd>

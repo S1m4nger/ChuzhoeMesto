@@ -104,7 +104,7 @@ async function reload() {
 
 <template>
   <section class="evidence-section" aria-labelledby="evidence-heading">
-    <h2 id="evidence-heading">Фотографии <span class="muted">{{ count }} из 2</span></h2>
+    <h2 id="evidence-heading" tabindex="-1">Фотографии <span class="muted">{{ count }} из 2</span></h2>
     <p class="muted small">Добавьте два кадра и проверьте каждый самостоятельно. Фотографии не являются автоматическим подтверждением нарушения. Оригиналы хранятся приватно; здесь показаны уменьшенные копии без EXIF.</p>
     <div v-if="conflict" class="message info" role="status">
       <p>Черновик изменился или фото этой категории уже загружено. Обновите карточку перед следующей попыткой. Выбранные файлы будут сброшены.</p>
