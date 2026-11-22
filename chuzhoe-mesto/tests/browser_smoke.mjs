@@ -58,13 +58,30 @@ try {
   })
   await page.getByRole('link', { name: 'Мои черновики', exact: true }).click()
   await page.getByRole('link', { name: 'Создать черновик', exact: true }).click()
+  await page.route('https://nominatim.openstreetmap.org/reverse?**', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ display_name: 'Синтетический адрес, Тестовый город' }),
+  }))
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: { getCurrentPosition: success => success({ coords: { latitude: 55.75, longitude: 37.61 } }) },
+    })
+  })
+  await page.getByRole('button', { name: 'Определить адрес по местоположению', exact: true }).click()
+  await page.getByRole('group', { name: 'Предложенный адрес' }).getByText('Синтетический адрес, Тестовый город').waitFor()
+  await page.getByRole('group', { name: 'Предложенный адрес' }).getByRole('button', { name: 'Подставить найденный адрес' }).click()
+  assert.equal(await page.getByLabel('Адрес наблюдения').inputValue(), 'Синтетический адрес, Тестовый город')
+  await page.getByRole('button', { name: 'Убрать координаты' }).click()
+  await page.getByLabel('Адрес наблюдения').fill('')
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'geolocation', {
       configurable: true,
       value: { getCurrentPosition: (_success, failure) => failure({ code: 1, message: 'Synthetic denial' }) },
     })
   })
-  await page.getByRole('button', { name: 'Добавить моё местоположение', exact: true }).click()
+  await page.getByRole('button', { name: 'Определить адрес по местоположению', exact: true }).click()
   await page.getByText(/Не удалось получить местоположение\. Укажите адрес вручную/).waitFor()
   await page.getByLabel('Госномер, указанный вами').fill('А123ВС96')
   await page.getByLabel('Адрес наблюдения').fill('Тестовый город, Примерная улица, 1')
@@ -105,7 +122,7 @@ try {
   assert.equal(recognition, 'recognized', `local OCR should return a plate candidate for a clear synthetic plate: ${ocrResult}`)
   assert.match(ocrResult ?? '', /Распознано: А123ВС96/, `OCR candidate should match the manual value: ${ocrResult}`)
   assert.ok(/Совпадает с номером в заявке|Низкая уверенность/.test(ocrResult ?? ''), `OCR should show comparison or uncertainty: ${ocrResult}`)
-  assert.deepEqual(externalRequests, [], 'OCR must not send images or requests to an external recognition service')
+  assert.ok(externalRequests.every(url => url.startsWith('https://nominatim.openstreetmap.org/')), 'only the disclosed reverse-geocoding request may leave the app')
   await page.getByRole('button', { name: 'Сохранить черновик', exact: true }).click()
   await page.getByText('Черновик сохранён в вашем личном кабинете.', { exact: true }).waitFor()
   await page.locator('dd.plate').waitFor()

@@ -13,22 +13,47 @@ export interface DraftForm {
 const props = defineProps<{ form: DraftForm; prefix: string }>()
 const locating = ref(false)
 const locationMessage = ref('')
+const suggestedAddress = ref('')
 let attempt = 0
 
 function locate() {
   locationMessage.value = ''
+  suggestedAddress.value = ''
   if (!window.isSecureContext || !navigator.geolocation) {
     locationMessage.value = 'Геолокация недоступна. Укажите адрес вручную — этого достаточно для черновика.'
     return
   }
   locating.value = true
   const current = ++attempt
-  navigator.geolocation.getCurrentPosition(position => {
+  navigator.geolocation.getCurrentPosition(async position => {
     if (current !== attempt) return
-    props.form.latitude = Number(position.coords.latitude.toFixed(6))
-    props.form.longitude = Number(position.coords.longitude.toFixed(6))
-    locating.value = false
-    locationMessage.value = 'Координаты добавлены. Проверьте адрес наблюдения: он не определяется автоматически.'
+    const latitude = Number(position.coords.latitude.toFixed(6))
+    const longitude = Number(position.coords.longitude.toFixed(6))
+    props.form.latitude = latitude
+    props.form.longitude = longitude
+    locationMessage.value = 'Координаты получены. Ищем примерный адрес…'
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), 8000)
+    try {
+      const url = new URL('https://nominatim.openstreetmap.org/reverse')
+      url.search = new URLSearchParams({ format: 'jsonv2', lat: String(latitude), lon: String(longitude), zoom: '18', addressdetails: '1' }).toString()
+      const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: controller.signal })
+      if (!response.ok) throw new Error('Geocoder unavailable')
+      const result = await response.json()
+      if (current !== attempt) return
+      const address = typeof result.display_name === 'string' ? result.display_name.trim() : ''
+      if (!address) throw new Error('Address missing')
+      suggestedAddress.value = address
+      locationMessage.value = props.form.address_raw.trim()
+        ? 'Адрес найден. Проверьте его и при необходимости замените вручную.'
+        : 'Найден приблизительный адрес. Проверьте его перед сохранением.'
+    } catch {
+      if (current !== attempt) return
+      locationMessage.value = 'Координаты сохранены, адрес найти не удалось. Введите его вручную.'
+    } finally {
+      window.clearTimeout(timeout)
+      if (current === attempt) locating.value = false
+    }
   }, () => {
     if (current !== attempt) return
     locating.value = false
@@ -41,7 +66,14 @@ function removeLocation() {
   locating.value = false
   props.form.latitude = null
   props.form.longitude = null
+  suggestedAddress.value = ''
   locationMessage.value = 'Координаты удалены из формы. Сохраните изменения.'
+}
+
+function useSuggestedAddress() {
+  props.form.address_raw = suggestedAddress.value
+  suggestedAddress.value = ''
+  locationMessage.value = 'Адрес добавлен в поле. Проверьте и при необходимости исправьте его.'
 }
 
 onUnmounted(() => { attempt++ })
@@ -55,12 +87,16 @@ onUnmounted(() => { attempt++ })
     <textarea :id="`${prefix}-address`" v-model="form.address_raw" name="address_raw" required maxlength="500" rows="2"></textarea>
   </label>
   <div class="location-tools">
-    <p :id="`${prefix}-location-help`" class="small muted">Местоположение добавляется только по вашему запросу и сохраняется вместе с личным черновиком. Сторонние геокодеры не используются. Вы всегда можете ограничиться адресом.</p>
+    <p :id="`${prefix}-location-help`" class="small muted">По вашему запросу координаты будут переданы OpenStreetMap Nominatim для поиска приблизительного адреса. Сервис также получит IP-адрес устройства. Адрес можно исправить вручную; если не хотите передавать координаты, введите адрес сами. Данные карты © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>.</p>
     <div class="action-row">
-      <button type="button" class="secondary" :disabled="locating" :aria-describedby="`${prefix}-location-help`" @click="locate">{{ locating ? 'Определяем местоположение…' : 'Добавить моё местоположение' }}</button>
+      <button type="button" class="secondary" :disabled="locating" :aria-describedby="`${prefix}-location-help`" @click="locate">{{ locating ? 'Определяем адрес…' : 'Определить адрес по местоположению' }}</button>
       <button v-if="form.latitude !== null || locating" type="button" class="text-button" @click="removeLocation">Убрать координаты</button>
     </div>
     <p v-if="form.latitude !== null && form.longitude !== null" class="small">Координаты: {{ form.latitude }}, {{ form.longitude }}</p>
+    <div v-if="suggestedAddress" class="message info" role="group" aria-label="Предложенный адрес">
+      <p>{{ suggestedAddress }}</p>
+      <button type="button" class="secondary" @click="useSuggestedAddress">Подставить найденный адрес</button>
+    </div>
     <p v-if="locationMessage" role="status" class="small muted">{{ locationMessage }}</p>
   </div>
   <label :for="`${prefix}-captured-at`">Дата и время наблюдения

@@ -22,9 +22,9 @@ The plan below incorporates the «ЧужоеМесто» brief provided by the p
 
 ## Stage 3 — Address resolution and location provenance (medium)
 
-**Status: manual fallback only.** Coordinates can be requested with permission; address is currently entered manually. Evaluate a licensed, rate-limited geocoder and implement only after privacy disclosure and provider decision. Never make geolocation mandatory.
+**Status: first reverse-geocoding slice implemented.** After the user requests location, the app sends coordinates to OpenStreetMap Nominatim to suggest an approximate address. The UI discloses that coordinates and device IP go to the provider, shows OpenStreetMap attribution, keeps the address editable, and preserves manual entry if lookup fails. This public service is suitable only for low-volume, user-triggered requests; confirm deployment volume and provider choice before production, and keep a way to switch providers. Never make geolocation mandatory.
 
-**Acceptance:** consent precedes location access; resolved address is editable and attributed as an estimate; manual address works if permission, GPS, network, or geocoder fails; exact coordinates are not sent to an unapproved service.
+**Acceptance:** notice precedes location access; resolved address is editable and attributed as an estimate; manual address works if permission, GPS, network, or geocoder fails; precise coordinates are sent only after the user requests location and sees the disclosure.
 
 ## Stage 4 — AI-assisted plate and sign checks (medium–large)
 
