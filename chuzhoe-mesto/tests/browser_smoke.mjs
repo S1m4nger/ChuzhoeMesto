@@ -10,7 +10,11 @@ try {
   const context = await browser.newContext({ ...devices['iPhone 13'] })
   const page = await context.newPage()
   const errors = []
+  const externalRequests = []
   page.on('pageerror', error => errors.push(error.message))
+  page.on('request', request => {
+    if (new URL(request.url()).origin !== new URL(baseURL).origin) externalRequests.push(request.url())
+  })
   await page.goto(`${baseURL}/register`)
   await page.getByLabel('Как к вам обращаться').fill('Тестовый заявитель')
   await page.getByLabel('Электронная почта').fill(`browser-${Date.now()}@example.invalid`)
@@ -37,12 +41,12 @@ try {
     await extra.close()
   }
 
-  const pickFromGallery = async (scope) => {
+  const pickFromGallery = async (scope, imageFile = photoFile) => {
     await scope.getByRole('button', { name: 'Добавить фото', exact: true }).click()
     assert.equal(await scope.locator('input[capture]').getAttribute('capture'), 'environment')
     const opened = page.waitForEvent('filechooser')
     await scope.getByRole('button', { name: 'Выбрать из галереи' }).click()
-    await (await opened).setFiles(photoFile)
+    await (await opened).setFiles(imageFile)
   }
 
   // Regression: leave an in-flight list request to create a draft.
@@ -62,17 +66,50 @@ try {
   })
   await page.getByRole('button', { name: 'Добавить моё местоположение', exact: true }).click()
   await page.getByText(/Не удалось получить местоположение\. Укажите адрес вручную/).waitFor()
-  await page.getByLabel('Госномер, указанный вами').fill('А000АА00')
+  await page.getByLabel('Госномер, указанный вами').fill('А123ВС96')
   await page.getByLabel('Адрес наблюдения').fill('Тестовый город, Примерная улица, 1')
   await page.getByLabel('Что вы наблюдали', { exact: false }).fill('Синтетический черновик для проверки.')
+  const plateImageData = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1600
+    canvas.height = 420
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Canvas is unavailable')
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.strokeStyle = '#111'
+    context.lineWidth = 16
+    context.strokeRect(12, 12, canvas.width - 24, canvas.height - 24)
+    context.fillStyle = '#111'
+    context.font = 'bold 270px Arial'
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    context.fillText('А123ВС96', 800, 210)
+    return canvas.toDataURL('image/png').split(',')[1]
+  })
+  const plateFile = { name: 'synthetic-plate.png', mimeType: 'image/png', buffer: Buffer.from(plateImageData, 'base64') }
   await page.getByRole('button', { name: 'Сохранить черновик', exact: true }).click()
   await page.getByRole('alert').filter({ hasText: 'Добавьте общий план и фото госномера.' }).waitFor()
   await pickFromGallery(page.getByRole('region', { name: 'Общий план', exact: true }))
-  await pickFromGallery(page.getByRole('region', { name: 'Госномер крупным планом', exact: true }))
+  const plateCard = page.getByRole('region', { name: 'Госномер крупным планом', exact: true })
+  await pickFromGallery(plateCard, plateFile)
+  const recognizeButton = plateCard.locator('.plate-ocr button').first()
+  await recognizeButton.click()
+  const recognition = await Promise.race([
+    plateCard.getByText(/Распознано:/).waitFor({ timeout: 60_000 }).then(() => 'recognized'),
+    plateCard.getByText(/OCR прочитал:|Не удалось уверенно прочитать номер|Распознавание недоступно/).waitFor({ timeout: 60_000 }).then(() => 'unavailable'),
+  ]).catch(async error => {
+    throw new Error(`${error}; OCR status: ${await recognizeButton.textContent()}`)
+  })
+  const ocrResult = await plateCard.locator('.plate-ocr [role="status"]').last().textContent()
+  assert.equal(recognition, 'recognized', `local OCR should return a plate candidate for a clear synthetic plate: ${ocrResult}`)
+  assert.match(ocrResult ?? '', /Распознано: А123ВС96/, `OCR candidate should match the manual value: ${ocrResult}`)
+  assert.ok(/Совпадает с номером в заявке|Низкая уверенность/.test(ocrResult ?? ''), `OCR should show comparison or uncertainty: ${ocrResult}`)
+  assert.deepEqual(externalRequests, [], 'OCR must not send images or requests to an external recognition service')
   await page.getByRole('button', { name: 'Сохранить черновик', exact: true }).click()
   await page.getByText('Черновик сохранён в вашем личном кабинете.', { exact: true }).waitFor()
   await page.locator('dd.plate').waitFor()
-  assert.equal(await page.locator('dd.plate').textContent(), 'А000АА00')
+  assert.equal(await page.locator('dd.plate').textContent(), 'А123ВС96')
   releaseList()
   await page.unrouteAll({ behavior: 'wait' })
   await page.getByRole('button', { name: 'Редактировать черновик', exact: true }).click()
@@ -103,7 +140,8 @@ try {
   await widePreview.waitFor()
   await platePreview.waitFor()
   await page.getByRole('button', { name: 'Проверить обращение', exact: true }).click()
-  const checkbox = page.getByRole('checkbox', { name: 'Я проверил(а) текст, данные и фотографии', exact: true })
+  await page.getByText(/Заведомо ложный донос о преступлении/).waitFor()
+  const checkbox = page.getByRole('checkbox', { name: 'Я проверил(а) материалы и указываю только то, что наблюдал(а) лично', exact: true })
   const confirm = page.getByRole('button', { name: 'Подтвердить и подготовить пакет', exact: true })
   await checkbox.waitFor()
   assert.ok(await confirm.isDisabled())

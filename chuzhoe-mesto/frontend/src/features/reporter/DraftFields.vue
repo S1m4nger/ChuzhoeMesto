@@ -71,4 +71,10 @@ onUnmounted(() => { attempt++ })
     <textarea :id="`${prefix}-narrative`" v-model="form.narrative" name="narrative" maxlength="4000" rows="5" :aria-describedby="`${prefix}-narrative-help`"></textarea>
   </label>
   <p :id="`${prefix}-narrative-help`" class="field-help">Укажите только проверенные вами сведения. Не добавляйте лишние персональные данные.</p>
+  <aside class="message info" role="note">
+    <strong>Указывайте только достоверные сведения.</strong>
+    Заведомо ложный донос о совершении преступления может повлечь ответственность по статье 306 УК РФ.
+    Приложение не устанавливает факт нарушения — описывайте только то, что наблюдали лично.
+    <a href="https://epp.genproc.gov.ru/ru/proc_27/activity/legal-education/explain/e8317695/" target="_blank" rel="noopener noreferrer">Разъяснение прокуратуры</a>.
+  </aside>
 </template>

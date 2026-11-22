@@ -32,6 +32,7 @@ node_modules/
 dist/
 build/
 coverage/
+frontend/public/ocr/
 *.log
 *.test
 *.out

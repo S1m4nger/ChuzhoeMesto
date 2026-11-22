@@ -133,7 +133,11 @@ function downloadPackage() {
         </template>
         <form v-else @submit.prevent="finalize">
           <fieldset :disabled="disabled || stale">
-            <label class="submission-confirm"><input v-model="confirmed" type="checkbox" required /> Я проверил(а) текст, данные и фотографии</label>
+            <aside class="message info" role="note">
+              Перед подтверждением ещё раз проверьте номер, адрес и фотографии. Заведомо ложный донос о преступлении может повлечь ответственность по статье 306 УК РФ. Приложение не определяет факт нарушения.
+              <a href="https://epp.genproc.gov.ru/ru/proc_27/activity/legal-education/explain/e8317695/" target="_blank" rel="noopener noreferrer">Разъяснение прокуратуры</a>.
+            </aside>
+            <label class="submission-confirm"><input v-model="confirmed" type="checkbox" required /> Я проверил(а) материалы и указываю только то, что наблюдал(а) лично</label>
             <button type="submit" class="primary" :disabled="!confirmed">
               {{ action === 'finalize' ? 'Готовим пакет…' : 'Подтвердить и подготовить пакет' }}
             </button>

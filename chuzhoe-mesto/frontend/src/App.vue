@@ -378,7 +378,7 @@ onUnmounted(() => window.removeEventListener('popstate', onPopState))
                   <section class="evidence-card" aria-labelledby="new-plate-heading">
                     <h3 id="new-plate-heading">Госномер крупным планом</h3>
                     <p class="small muted">Проверьте, что номер читается и совпадает с введённым.</p>
-                    <PhotoPicker input-id="new-photo-plate" label="Фото госномера" camera-label="Сделать фото госномера" :file="photos.plate" @selected="photos.plate = $event" />
+                    <PhotoPicker input-id="new-photo-plate" label="Фото госномера" camera-label="Сделать фото госномера" :file="photos.plate" plate-recognition :plate-value="draft.plate_raw" @selected="photos.plate = $event" @recognized="draft.plate_raw = $event" />
                   </section>
                 </div>
                 <p class="field-help">JPEG или PNG до 8 МиБ на снимок. Фото загрузятся при сохранении.</p>

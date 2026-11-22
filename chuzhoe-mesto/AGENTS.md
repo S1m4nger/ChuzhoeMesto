@@ -1,11 +1,12 @@
 # Instructions for Codex — ЧужоеМесто
 
-Read README.md and docs/00-scope.md through docs/14-import-export.md before architectural changes. Reply to the user in Russian; code and identifiers in English. Prefer concrete working vertical slices to stubs. No AI, OCR, LLM, facial recognition or number recognition. Plate is entered manually by reporter and can be edited before confirmation. Never label a case as proven violation; use "сообщение о предполагаемом нарушении".
+Read README.md and docs/00-scope.md through docs/14-import-export.md before architectural changes. Reply to the user in Russian; code and identifiers in English. Prefer concrete working vertical slices to stubs. Plate is entered manually by the reporter and can be edited before confirmation. OCR/AI may assist with image quality, plate text extraction, or sign visibility only after user confirmation; it must not infer guilt, establish that the plate is genuine, or replace human review. Never label a case as proven violation; use "сообщение о предполагаемом нарушении". For photo or plate AI, prefer local/self-hosted processing; do not send personal data or evidence to an unapproved third-party provider.
 
 ## Boundaries
 - Implement privacy-first private case management, not a public plate-tracking registry. No public search by plate, person, address or evidence; no unauthenticated bulk API.
 - Authentication required before saving or submitting a case. Reporter accesses only own cases. Admin permission is role + scope + justification; all access to private records and exports is audited.
 - Do not bypass ESIA or pretend to file an official МВД complaint automatically. Generate downloadable package and open verified official portal.
+- MAX integration may launch the Mini App and deliver package instructions after the user requests it; never represent a bot message as official receipt or silently submit on the user's behalf.
 - Evidence is private; serve via short-lived signed URLs or authenticated proxy. Strip unnecessary EXIF from derivative previews; retain original securely with access controls and integrity metadata. No exact GPS in public metrics.
 - Limit uploads, retention and exports; rate-limit searches; redact sensitive columns in logs and analytics. Avoid real personal data in fixtures.
 - Validate input server-side; use prepared SQL, CSRF-safe session design, Argon2id password hashing, secure cookies, RBAC, non-leaky error messages.
