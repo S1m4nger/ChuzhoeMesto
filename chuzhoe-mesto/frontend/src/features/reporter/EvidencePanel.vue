@@ -1,40 +1,23 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
-import { ApiError, request, type CaseDraft, type Evidence } from '../../api'
+import { ApiError, request, uploadPhoto, type CaseDraft, type Evidence, type PhotoCategory } from '../../api'
 import EvidencePreview from './EvidencePreview.vue'
+import PhotoPicker from './PhotoPicker.vue'
 
-const props = defineProps<{ item: CaseDraft; disabled: boolean }>()
+const props = defineProps<{ item: CaseDraft; disabled: boolean; pending?: Partial<Record<PhotoCategory, File>> }>()
 const emit = defineEmits<{ updated: [item: CaseDraft]; failure: [reason: unknown]; busy: [value: boolean] }>()
-type Category = 'wide' | 'plate'
+type Category = PhotoCategory
 const categories = [
   { type: 'wide' as Category, title: 'Общий план', inputLabel: 'Фото общего плана', cameraLabel: 'Сделать фото общего плана', help: 'Автомобиль и знак или разметка парковочного места в одном кадре.' },
   { type: 'plate' as Category, title: 'Госномер крупным планом', inputLabel: 'Фото госномера', cameraLabel: 'Сделать фото госномера', help: 'Крупный план госномера. Проверьте, что введённый вручную номер совпадает с фотографией.' },
 ]
-const files = reactive<Record<Category, File | null>>({ wide: null, plate: null })
+const files = reactive<Record<Category, File | null>>({ wide: props.pending?.wide ?? null, plate: props.pending?.plate ?? null })
 const errors = reactive<Record<Category, string>>({ wide: '', plate: '' })
 const active = ref<Category | null>(null)
 const removing = ref<string | null>(null)
 const conflict = ref(false)
 const count = computed(() => props.item.evidence?.length ?? 0)
 const evidenceFor = (type: Category) => props.item.evidence?.find(item => item.evidence_type === type)
-
-function choose(event: Event, type: Category) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  files[type] = null
-  errors[type] = ''
-  if (!file) return
-  if (!['image/jpeg', 'image/png'].includes(file.type)) {
-    errors[type] = 'Выберите JPEG или PNG. Другие форматы, включая HEIC, пока не поддерживаются.'
-    return
-  }
-  if (file.size === 0 || file.size > 8 * 1024 * 1024) {
-    errors[type] = 'Фото должно быть непустым файлом размером до 8 МиБ.'
-    return
-  }
-  files[type] = file
-}
 
 function report(reason: unknown, type: Category) {
   if (reason instanceof ApiError && reason.status === 409) conflict.value = true
@@ -49,14 +32,10 @@ async function upload(type: Category) {
   active.value = type
   emit('busy', true)
   try {
-    const form = new FormData()
-    form.set('evidence_type', type)
-    form.set('revision', String(props.item.revision))
-    form.set('file', file)
-    const result = await request<{ case: CaseDraft }>(`/cases/${props.item.id}/evidence`, form)
+    const item = await uploadPhoto(props.item, type, file)
     files[type] = null
     conflict.value = false
-    emit('updated', result.case)
+    emit('updated', item)
   } catch (reason) {
     report(reason, type)
   } finally {
@@ -131,13 +110,7 @@ async function reload() {
         <form v-else-if="item.status === 'draft'" @submit.prevent="upload(category.type)">
           <p class="small muted">Фотография ещё не добавлена.</p>
           <fieldset :disabled="disabled || conflict">
-            <label :for="`photo-${category.type}`">{{ category.inputLabel }}
-              <input :id="`photo-${category.type}`" type="file" accept="image/jpeg,image/png" @change="choose($event, category.type)" />
-            </label>
-            <label :for="`camera-${category.type}`" class="small">{{ category.cameraLabel }}
-              <input :id="`camera-${category.type}`" type="file" accept="image/jpeg,image/png" capture="environment" @change="choose($event, category.type)" />
-            </label>
-            <p v-if="files[category.type]" class="small">Выбрано: {{ files[category.type]!.name }}. Нажмите «Загрузить» для сохранения.</p>
+            <PhotoPicker :input-id="`photo-${category.type}`" :label="category.inputLabel" :camera-label="category.cameraLabel" :file="files[category.type]" @selected="files[category.type] = $event" />
             <button type="submit" class="secondary" :disabled="!files[category.type]">{{ active === category.type ? 'Загружаем…' : 'Загрузить ' + (category.type === 'wide' ? 'общий план' : 'фото госномера') }}</button>
           </fieldset>
         </form>

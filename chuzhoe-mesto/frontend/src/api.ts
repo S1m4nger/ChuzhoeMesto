@@ -4,9 +4,11 @@ export interface User {
   display_name: string
 }
 
+export type PhotoCategory = 'wide' | 'plate'
+
 export interface Evidence {
   id: string
-  evidence_type: 'wide' | 'plate'
+  evidence_type: PhotoCategory
   mime: string
   byte_size: number
   created_at: string
@@ -55,6 +57,15 @@ export async function request<T>(path: string, body?: unknown, method?: string):
   }
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
+}
+
+export async function uploadPhoto(item: CaseDraft, category: PhotoCategory, file: File): Promise<CaseDraft> {
+  const form = new FormData()
+  form.set('evidence_type', category)
+  form.set('revision', String(item.revision))
+  form.set('file', file)
+  const result = await request<{ case: CaseDraft }>(`/cases/${item.id}/evidence`, form)
+  return result.case
 }
 
 export async function requestPreview(path: string, signal: AbortSignal): Promise<Blob> {

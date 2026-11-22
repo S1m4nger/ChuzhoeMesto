@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
-import { ApiError, request, type CaseDraft, type User } from './api'
+import { ApiError, request, uploadPhoto, type CaseDraft, type PhotoCategory, type User } from './api'
 import DraftFields, { type DraftForm } from './features/reporter/DraftFields.vue'
 import EvidencePanel from './features/reporter/EvidencePanel.vue'
+import PhotoPicker from './features/reporter/PhotoPicker.vue'
 
 const path = ref(window.location.pathname)
 const user = ref<User | null>(null)
@@ -21,6 +22,9 @@ const localNow = () => {
 }
 const emptyForm = (): DraftForm => ({ plate_raw: '', address_raw: '', captured_at: localNow(), narrative: '', latitude: null, longitude: null })
 const draft = reactive<DraftForm>(emptyForm())
+const photos = reactive<Record<PhotoCategory, File | null>>({ wide: null, plate: null })
+const pendingPhotos = ref<{ id: string; files: Partial<Record<PhotoCategory, File>> }>()
+const savingPhoto = ref('')
 const edit = reactive<DraftForm>(emptyForm())
 const editing = ref(false)
 const editRevision = ref(0)
@@ -38,6 +42,8 @@ function clearPrivateState() {
   editConflict.value = false
   Object.assign(edit, emptyForm())
   Object.assign(draft, emptyForm())
+  photos.wide = photos.plate = null
+  pendingPhotos.value = undefined
 }
 
 function showError(reason: unknown) {
@@ -135,29 +141,63 @@ async function logout() {
 }
 
 async function saveDraft() {
+  if (busy.value) return
+  if (!photos.wide || !photos.plate) {
+    error.value = 'Добавьте общий план и фото госномера.'
+    return
+  }
+  const files: Partial<Record<PhotoCategory, File>> = { wide: photos.wide, plate: photos.plate }
+  const current = navigation
   busy.value = true
   error.value = ''
+  notice.value = ''
   try {
     const result = await request<{ case: CaseDraft }>('/cases', {
       ...draft,
       captured_at: new Date(draft.captured_at).toISOString(),
     })
+    let item = result.case
+    if (current !== navigation) return
     Object.assign(draft, emptyForm())
+    photos.wide = photos.plate = null
+    let uploadError: unknown
+    try {
+      for (const category of ['wide', 'plate'] as const) {
+        savingPhoto.value = category === 'wide' ? 'Загружаем общий план…' : 'Загружаем фото госномера…'
+        item = await uploadPhoto(item, category, files[category]!)
+        delete files[category]
+      }
+    } catch (reason) {
+      uploadError = reason
+    }
+    if (current !== navigation) return
     navigation++
     loading.value = false
-    window.history.pushState({}, '', `/cases/${encodeURIComponent(result.case.id)}`)
+    window.history.pushState({}, '', `/cases/${encodeURIComponent(item.id)}`)
     path.value = window.location.pathname
-    selected.value = result.case
-    notice.value = 'Черновик сохранён в вашем личном кабинете.'
+    selected.value = item
+    if (uploadError) {
+      pendingPhotos.value = { id: item.id, files }
+      showError(uploadError)
+      if (user.value) notice.value = 'Черновик сохранён. Повторите загрузку недостающих фото в карточке.'
+    } else {
+      pendingPhotos.value = undefined
+      notice.value = 'Черновик сохранён в вашем личном кабинете.'
+    }
   } catch (reason) {
-    showError(reason)
+    if (current === navigation) showError(reason)
   } finally {
+    savingPhoto.value = ''
     busy.value = false
   }
 }
 
 function applyCase(item: CaseDraft) {
   if (user.value && path.value === `/cases/${item.id}`) selected.value = item
+  if (pendingPhotos.value?.id === item.id) {
+    for (const photo of item.evidence ?? []) delete pendingPhotos.value.files[photo.evidence_type]
+    if (!Object.keys(pendingPhotos.value.files).length) pendingPhotos.value = undefined
+  }
 }
 
 function localInput(value: string) {
@@ -305,10 +345,26 @@ onUnmounted(() => window.removeEventListener('popstate', onPopState))
           <form class="panel" @submit.prevent="saveDraft">
             <fieldset :disabled="busy">
               <DraftFields :form="draft" prefix="new" />
-              <p class="field-help">После сохранения можно добавить фотографии в карточке черновика.</p>
+              <section class="evidence-section" aria-labelledby="new-photos-heading">
+                <h2 id="new-photos-heading">Два обязательных фото</h2>
+                <div class="evidence-grid">
+                  <section class="evidence-card" aria-labelledby="new-wide-heading">
+                    <h3 id="new-wide-heading">Общий план</h3>
+                    <p class="small muted">Автомобиль и знак или разметка места в одном кадре.</p>
+                    <PhotoPicker input-id="new-photo-wide" label="Фото общего плана" camera-label="Сделать фото общего плана" :file="photos.wide" @selected="photos.wide = $event" />
+                  </section>
+                  <section class="evidence-card" aria-labelledby="new-plate-heading">
+                    <h3 id="new-plate-heading">Госномер крупным планом</h3>
+                    <p class="small muted">Проверьте, что номер читается и совпадает с введённым.</p>
+                    <PhotoPicker input-id="new-photo-plate" label="Фото госномера" camera-label="Сделать фото госномера" :file="photos.plate" @selected="photos.plate = $event" />
+                  </section>
+                </div>
+                <p class="field-help">JPEG или PNG до 8 МиБ на снимок. Фото загрузятся при сохранении.</p>
+              </section>
               <button class="primary" type="submit">{{ busy ? 'Сохраняем…' : 'Сохранить черновик' }}</button>
             </fieldset>
           </form>
+          <p v-if="savingPhoto" role="status">{{ savingPhoto }}</p>
           <p class="muted small">Сохранение черновика не отправляет обращение в МВД.</p>
         </section>
 
@@ -350,7 +406,7 @@ onUnmounted(() => window.removeEventListener('popstate', onPopState))
                 <dt>Сохранён</dt><dd>{{ formatTime(selected.created_at) }}</dd>
               </dl>
             </article>
-            <EvidencePanel v-if="!editing" :key="selected.id" :item="selected" :disabled="busy" @busy="busy = $event" @updated="applyCase" @failure="previewFailure" />
+            <EvidencePanel v-if="!editing" :key="selected.id" :item="selected" :pending="pendingPhotos?.id === selected.id ? pendingPhotos.files : undefined" :disabled="busy" @busy="busy = $event" @updated="applyCase" @failure="previewFailure" />
           </template>
           <button v-if="error && !editing" type="button" class="secondary" @click="loadPage()">Повторить загрузку</button>
           <aside class="message info">Это личный черновик сообщения о предполагаемом нарушении. Подготовка пакета обращения появится на следующем этапе. Обращение не отправлено.</aside>

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chromium } from 'playwright'
+import { chromium, devices } from 'playwright'
 
 const baseURL = process.env.WEB_ORIGIN || 'http://localhost:5173'
 const browser = await chromium.launch({
@@ -7,7 +7,7 @@ const browser = await chromium.launch({
   headless: true,
 })
 try {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  const context = await browser.newContext({ ...devices['iPhone 13'] })
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -18,6 +18,32 @@ try {
   await page.getByRole('button', { name: 'Зарегистрироваться', exact: true }).click()
   await page.getByRole('heading', { name: 'Мои черновики' }).waitFor()
   await page.getByRole('heading', { name: 'Пока нет черновиков' }).waitFor()
+
+  const photo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAInRFWHRDb21tZW50AHN5bnRoZXRpYy1wcml2YXRlLW1ldGFkYXRhRC4HhgAAABFJREFUeJxj+M/AwPAfjIAYAB3wA/3T0H0mAAAAAElFTkSuQmCC', 'base64')
+  const photoFile = { name: 'synthetic.png', mimeType: 'image/png', buffer: photo }
+  for (const device of [{}, devices['Pixel 7']]) {
+    const extra = await browser.newContext({ ...device, storageState: await context.storageState() })
+    const extraPage = await extra.newPage()
+    await extraPage.goto(`${baseURL}/new`)
+    const wide = extraPage.getByRole('region', { name: 'Общий план', exact: true })
+    if (device.userAgent) {
+      await wide.getByRole('button', { name: 'Добавить фото' }).click()
+      await wide.getByRole('button', { name: 'Сделать фото общего плана' }).waitFor()
+      await wide.getByRole('button', { name: 'Выбрать из галереи' }).waitFor()
+    } else {
+      await wide.getByLabel('Фото общего плана', { exact: true }).waitFor()
+      assert.equal(await wide.locator('input[capture]').count(), 0)
+    }
+    await extra.close()
+  }
+
+  const pickFromGallery = async (scope) => {
+    await scope.getByRole('button', { name: 'Добавить фото', exact: true }).click()
+    assert.equal(await scope.locator('input[capture]').getAttribute('capture'), 'environment')
+    const opened = page.waitForEvent('filechooser')
+    await scope.getByRole('button', { name: 'Выбрать из галереи' }).click()
+    await (await opened).setFiles(photoFile)
+  }
 
   // Regression: leave an in-flight list request to create a draft.
   let releaseList
@@ -40,6 +66,10 @@ try {
   await page.getByLabel('Адрес наблюдения').fill('Тестовый город, Примерная улица, 1')
   await page.getByLabel('Что вы наблюдали', { exact: false }).fill('Синтетический черновик для проверки.')
   await page.getByRole('button', { name: 'Сохранить черновик', exact: true }).click()
+  await page.getByRole('alert').filter({ hasText: 'Добавьте общий план и фото госномера.' }).waitFor()
+  await pickFromGallery(page.getByRole('region', { name: 'Общий план', exact: true }))
+  await pickFromGallery(page.getByRole('region', { name: 'Госномер крупным планом', exact: true }))
+  await page.getByRole('button', { name: 'Сохранить черновик', exact: true }).click()
   await page.getByText('Черновик сохранён в вашем личном кабинете.', { exact: true }).waitFor()
   await page.locator('dd.plate').waitFor()
   assert.equal(await page.locator('dd.plate').textContent(), 'А000АА00')
@@ -50,19 +80,12 @@ try {
   await page.getByLabel('Адрес наблюдения').fill('Тестовый город, Примерная улица, 2')
   await page.getByRole('button', { name: 'Сохранить изменения', exact: true }).click()
   await page.locator('dd.plate').filter({ hasText: 'А001АА00' }).waitFor()
-  await page.getByRole('link', { name: 'Добавить фото', exact: true }).click()
+  await page.getByRole('link', { name: 'Посмотреть фото', exact: true }).click()
   assert.equal(await page.evaluate(() => document.activeElement?.id), 'evidence-heading')
 
-  const photo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAInRFWHRDb21tZW50AHN5bnRoZXRpYy1wcml2YXRlLW1ldGFkYXRhRC4HhgAAABFJREFUeJxj+M/AwPAfjIAYAB3wA/3T0H0mAAAAAElFTkSuQmCC', 'base64')
   const widePreview = page.getByRole('img', { name: 'Общий план, загружено вами', exact: true })
   const platePreview = page.getByRole('img', { name: 'Госномер крупным планом, загружено вами', exact: true })
-  const upload = async (label, button) => {
-    await page.getByLabel(label, { exact: true }).setInputFiles({ name: 'synthetic.png', mimeType: 'image/png', buffer: photo })
-    await page.getByRole('button', { name: button, exact: true }).click()
-  }
-  await upload('Фото общего плана', 'Загрузить общий план')
   await widePreview.waitFor()
-  await upload('Фото госномера', 'Загрузить фото госномера')
   await platePreview.waitFor()
   await widePreview.evaluate(image => image.decode())
   await platePreview.evaluate(image => image.decode())
@@ -70,8 +93,9 @@ try {
   assert.ok(await platePreview.evaluate(image => image.complete && image.naturalWidth > 0))
   await page.getByRole('button', { name: 'Удалить общий план', exact: true }).click()
   await page.getByRole('button', { name: 'Подтвердить удаление', exact: true }).click()
-  await page.getByLabel('Фото общего плана', { exact: true }).waitFor()
-  await upload('Фото общего плана', 'Загрузить общий план')
+  const wideCard = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Общий план', exact: true }) })
+  await pickFromGallery(wideCard)
+  await wideCard.getByRole('button', { name: 'Загрузить общий план', exact: true }).click()
   await widePreview.waitFor()
   await page.reload()
   await page.locator('dd.plate').waitFor()

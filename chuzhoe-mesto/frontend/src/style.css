@@ -107,3 +107,6 @@ footer { max-width: 1088px; margin: auto; padding: 22px 0 30px; border-top: 1px 
   .evidence-grid { grid-template-columns: 1fr; }
   .action-row > button { max-width: 100%; }
 }
+
+.photo-sources { margin-top: 8px; }
+.photo-filename { overflow-wrap: anywhere; }
