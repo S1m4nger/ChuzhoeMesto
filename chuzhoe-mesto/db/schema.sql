@@ -21,6 +21,7 @@ CREATE TABLE cases (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  creator_id uuid NOT NULL REFERENCES users(id),
  scope_code text NOT NULL DEFAULT 'default',
+ report_type text NOT NULL DEFAULT 'accessible_parking' CHECK (report_type IN ('parking', 'accessible_parking')),
  plate_raw text NOT NULL,
  plate_normalized text NOT NULL,
  captured_at timestamptz NOT NULL,
@@ -40,7 +41,7 @@ CREATE TABLE cases (
 CREATE TABLE evidence (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  case_id uuid NOT NULL REFERENCES cases(id),
- evidence_type text NOT NULL CHECK(evidence_type IN ('wide','plate','other')),
+ evidence_type text NOT NULL CHECK(evidence_type IN ('wide','plate','vehicle_rear','other')),
  private_object_key text NOT NULL UNIQUE,
  content_sha256 char(64) NOT NULL,
  mime text NOT NULL,
@@ -76,6 +77,11 @@ CREATE TABLE export_jobs (
  created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX cases_plate_idx ON cases(plate_normalized);
+CREATE INDEX cases_search_plate_idx ON cases (
+    (translate(plate_normalized, 'ABEKMHOPCTYX', 'АВЕКМНОРСТУХ')),
+    created_at DESC,
+    id DESC
+) WHERE deleted_at IS NULL;
 CREATE INDEX cases_creator_created_idx ON cases(creator_id,created_at DESC);
 CREATE INDEX cases_status_created_idx ON cases(case_status,created_at DESC);
 CREATE INDEX cases_scope_status_created_idx ON cases(scope_code,case_status,created_at DESC);
@@ -100,6 +106,8 @@ ALTER TABLE evidence ADD COLUMN expires_at timestamptz;
 UPDATE evidence SET expires_at=created_at+interval '30 days' WHERE expires_at IS NULL;
 ALTER TABLE evidence ALTER COLUMN expires_at SET NOT NULL;
 CREATE UNIQUE INDEX evidence_required_type_idx ON evidence(case_id,evidence_type) WHERE evidence_type IN ('wide','plate');
+CREATE UNIQUE INDEX evidence_vehicle_rear_idx ON evidence(case_id) WHERE evidence_type='vehicle_rear';
+ALTER TABLE cases ADD COLUMN requires_vehicle_rear boolean NOT NULL DEFAULT false;
 CREATE INDEX evidence_expiry_idx ON evidence(expires_at);
 CREATE TABLE object_deletions (
  object_key text PRIMARY KEY,

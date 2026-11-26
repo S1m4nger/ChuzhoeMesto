@@ -17,7 +17,7 @@ Use root `AGENTS.md` as shared contract, `.codex/config.toml` for concurrency an
 **Wave 3:** qa runs integration/E2E/security tests and produces red/green results. Parent handles remaining defects and does final build.
 
 ## Ownership
-`backend/**` backend; `frontend/src/features/reporter/**` frontend; `frontend/src/features/admin/**` admin; `tests/**` qa; `docs/**` architect with approval; `contracts/**` frozen by parent after Wave 0; `frontend/src/shared/**` parent integrates. Security no edits.
+`backend/**` backend; `frontend/src/features/reporter/**` frontend; `frontend/src/features/admin/**` admin; `docs/**` architect with approval; `contracts/**` frozen by parent after Wave 0; `frontend/src/shared/**` parent integrates. Security no edits.
 
 ## Quality gates
 Do not claim features/tests pass without actual execution. Every agent returns: changed paths, tests run, failures, risks, API changes. Parent reviews branch/diff, validates and commits only after integration.

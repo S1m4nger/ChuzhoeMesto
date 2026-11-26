@@ -5,8 +5,8 @@ Authoritative draft in `db/schema.sql`. IDs are UUID; timestamps UTC, `timestamp
 ## Entities
 - users: identity and credentials, disabled state; contact data shown only to authorized roles.
 - roles/role_assignments: RBAC and optional organization/geographical scope (scoping must be enforced in queries, never merely frontend).
-- cases: owner, plate_raw / plate_normalized, narrative, geo, address, status, capture time, submission status.
-- evidence: private object key, content hash, capture type (wide/plate/other), MIME, upload timestamp.
+- cases: owner, immutable report type (`parking` or `accessible_parking`), plate_raw / plate_normalized, narrative, geo, address, status, capture time, submission status.
+- evidence: private object key, content hash, photo category (`plate`, `vehicle_rear` or `wide`), MIME, upload timestamp.
 - case_events: domain history and user-visible timeline.
 - audit_events: append-only administrative access history (actor, action, target, reason, time, request_id); do not log raw contents.
 - export_jobs: permissioned, expiring file, filter hash, generated_by, reason, audit event.

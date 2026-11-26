@@ -1,2 +1,3 @@
 # Local tools; application-specific rules live in chuzhoe-mesto/.gitignore.
 .cache/
+/.aws/

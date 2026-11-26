@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: ChuzhoeMesto API
   version: 0.1.0
-  description: Private reporter drafts with editable facts, optional coordinates and private photo previews. Includes owner confirmation, ZIP download, and self-reported submission status. Staff API is planned.
+  description: Private reporter drafts with editable facts, optional coordinates and private photo previews. Includes owner confirmation, ZIP download, and self-reported submission status. Optional staff analytics provides aggregate statistics.
 servers:
   - url: /api/v1
 security:
@@ -65,6 +65,82 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/User'}
         '401': {$ref: '#/components/responses/Error'}
+  /admin/me:
+    get:
+      summary: Current administrator with global statistics access
+      responses:
+        '200': {$ref: '#/components/responses/User'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /admin/search:
+    post:
+      summary: Search users and saved plates with global administrator scope
+      description: Supply at least one filter and a purpose. The user filter uses an exact UUID or a literal display name fragment. The plate filter requires the full number and ignores case, spaces, hyphens and Cyrillic/Latin lookalikes. Cases must satisfy both supplied filters. User results use the user filter. Each list returns up to 20 rows.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              anyOf:
+                - required: [user]
+                - required: [plate]
+              properties:
+                user: {type: string, minLength: 3, maxLength: 100}
+                plate: {type: string, minLength: 4, maxLength: 20}
+                reason: {type: string, minLength: 10, maxLength: 250}
+      responses:
+        '200':
+          description: Matching users and cases
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSearchResults'
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+  /admin/statistics:
+    post:
+      summary: Generate an audited aggregate report for an administrator with global scope
+      description: Filters apply to case creation dates in UTC (both endpoints inclusive, at most 366 days). Address is a literal case-insensitive substring. Supply latitude, longitude and radius together to match saved case coordinates. Registration counts are deployment-wide within the time window. Sent status comes from the reporter.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [from, to, reason]
+              properties:
+                from: {type: string, format: date}
+                to: {type: string, format: date}
+                reason: {type: string, minLength: 10, maxLength: 250}
+                address: {type: string, maxLength: 120, description: Empty or at least 3 characters}
+                latitude: {type: number, minimum: -90, maximum: 90}
+                longitude: {type: number, minimum: -180, maximum: 180}
+                radius_m: {type: integer, minimum: 100, maximum: 100000}
+      responses:
+        '200':
+          description: Aggregated statistics
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [statistics]
+                properties:
+                  statistics: {$ref: '#/components/schemas/AdminStatistics'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
   /cases:
     get:
       summary: Own drafts, newest first
@@ -85,7 +161,7 @@ paths:
         '401': {$ref: '#/components/responses/Error'}
     post:
       summary: Create a draft owned by authenticated reporter
-      description: Requires exact Origin. Owner and status assigned by server.
+      description: Requires exact Origin. Owner and status assigned by server. Omitted report_type defaults to accessible_parking for older clients.
       requestBody:
         required: true
         content:
@@ -95,6 +171,7 @@ paths:
               additionalProperties: false
               required: [plate_raw, address_raw, captured_at]
               properties:
+                report_type: {$ref: '#/components/schemas/ReportType'}
                 plate_raw: {type: string, minLength: 1, maxLength: 20}
                 address_raw: {type: string, minLength: 1, maxLength: 500}
                 captured_at: {type: string, format: date-time}
@@ -117,7 +194,7 @@ paths:
         '404': {$ref: '#/components/responses/Error'}
     patch:
       summary: Replace editable draft facts using the current revision
-      description: Requires exact Origin. Both coordinates must be provided together or both null; only drafts can be edited. A stale revision gives 409.
+      description: Requires exact Origin. Both coordinates must be provided together or both null. Only drafts can be edited. The report type may be omitted or repeated unchanged. A stale revision gives 409.
       parameters:
         - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
       requestBody:
@@ -129,6 +206,7 @@ paths:
               additionalProperties: false
               required: [plate_raw, address_raw, captured_at, revision]
               properties:
+                report_type: {$ref: '#/components/schemas/ReportType'}
                 plate_raw: {type: string, minLength: 1, maxLength: 20}
                 address_raw: {type: string, minLength: 1, maxLength: 500}
                 narrative: {type: string, maxLength: 4000}
@@ -148,7 +226,7 @@ paths:
   /cases/{id}/evidence:
     post:
       summary: Upload one private photo to a draft
-      description: Exact Origin required. JPEG or PNG only, maximum 8 MiB per file, at most 24 million pixels and 8192 pixels per side. One photo per category. Returns the updated case/revision. No original object keys or public URLs.
+      description: Exact Origin required. JPEG or PNG only, maximum 8 MiB per file, at most 24 million pixels and 8192 pixels per side. One photo per category. The vehicle rear category applies to accessible_parking only. Returns the updated case/revision. No original object keys or public URLs.
       parameters:
         - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
       requestBody:
@@ -161,7 +239,7 @@ paths:
               required: [file, evidence_type, revision]
               properties:
                 file: {type: string, format: binary}
-                evidence_type: {type: string, enum: [wide, plate]}
+                evidence_type: {type: string, enum: [wide, plate, vehicle_rear]}
                 revision: {type: integer, minimum: 1}
       responses:
         '201': {$ref: '#/components/responses/Case'}
@@ -219,6 +297,7 @@ paths:
       - $ref: '#/components/parameters/CaseId'
     get:
       summary: Review current facts and required photos before confirmation
+      description: The missing list reflects the report type. Ordinary parking needs current plate and wide photos and a description. Accessible parking drafts also need a current rear photo.
       responses:
         '200':
           description: Private preview and list of missing materials
@@ -238,7 +317,7 @@ paths:
       - $ref: '#/components/parameters/CaseId'
     post:
       summary: Confirm a complete draft and prepare it for export
-      description: Exact Origin and current revision required. This changes the draft to ready and locks editing.
+      description: Requires exact Origin, current revision and the facts and unexpired photos required by the report type. This changes the draft to ready and locks editing.
       requestBody:
         required: true
         content:
@@ -264,7 +343,7 @@ paths:
       - $ref: '#/components/parameters/CaseId'
     get:
       summary: Download the audited private ZIP of a confirmed case
-      description: Requires both unexpired original photos. The archive includes the reviewed text, an HTML document and an evidence index.
+      description: Requires unexpired originals of all photos required at confirmation. Previously confirmed cases with two original photos remain downloadable within their retention period. The archive includes the reviewed text, an HTML document and an evidence index.
       responses:
         '200':
           description: ZIP attachment, Cache-Control no-store
@@ -309,6 +388,65 @@ components:
       in: cookie
       name: cm_session
   schemas:
+    AdminSearchResults:
+      type: object
+      required: [users, cases, users_truncated, cases_truncated]
+      properties:
+        users:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [id, display_name]
+            properties:
+              id: {type: string, format: uuid}
+              display_name: {type: string}
+        cases:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [id, creator_id, creator_name, plate, status, created_at]
+            properties:
+              id: {type: string, format: uuid}
+              creator_id: {type: string, format: uuid}
+              creator_name: {type: string}
+              plate: {type: string, description: Saved plate value supplied by the reporter}
+              status: {type: string}
+              created_at: {type: string, format: date-time}
+        users_truncated: {type: boolean}
+        cases_truncated: {type: boolean}
+    AdminStatistics:
+      type: object
+      required: [registered_users, active_reporters, cases, marked_vehicles, sent_cases, sent_vehicles, addresses, cases_with_coordinates, by_status, by_day]
+      properties:
+        registered_users: {type: integer, format: int64, minimum: 0}
+        active_reporters: {type: integer, format: int64, minimum: 0}
+        cases: {type: integer, format: int64, minimum: 0}
+        marked_vehicles: {type: integer, format: int64, minimum: 0}
+        sent_cases: {type: integer, format: int64, minimum: 0}
+        sent_vehicles: {type: integer, format: int64, minimum: 0}
+        addresses: {type: integer, format: int64, minimum: 0}
+        cases_with_coordinates: {type: integer, format: int64, minimum: 0}
+        by_status:
+          type: array
+          items:
+            type: object
+            required: [status, cases]
+            properties:
+              status:
+                type: string
+                enum: [draft, ready, submitted_by_user, external_response_recorded, archived]
+              cases: {type: integer, format: int64, minimum: 0, nullable: true, description: Null for a suppressed count}
+        by_day:
+          type: array
+          items:
+            type: object
+            required: [date, cases, sent_cases]
+            properties:
+              date: {type: string, format: date}
+              cases: {type: integer, format: int64, minimum: 0, nullable: true, description: Null for a suppressed count}
+              sent_cases: {type: integer, format: int64, minimum: 0, nullable: true, description: Null for a suppressed count}
     User:
       type: object
       required: [id, email, display_name]
@@ -316,11 +454,15 @@ components:
         id: {type: string, format: uuid}
         email: {type: string, format: email}
         display_name: {type: string}
+    ReportType:
+      type: string
+      enum: [parking, accessible_parking]
     Case:
       type: object
-      required: [id, plate_raw, address_raw, narrative, captured_at, status, created_at, revision]
+      required: [id, report_type, plate_raw, address_raw, narrative, captured_at, status, created_at, revision]
       properties:
         id: {type: string, format: uuid}
+        report_type: {$ref: '#/components/schemas/ReportType'}
         plate_raw: {type: string}
         address_raw: {type: string}
         narrative: {type: string}
@@ -336,7 +478,7 @@ components:
       required: [id, evidence_type, mime, byte_size, created_at, expires_at, preview_url]
       properties:
         id: {type: string, format: uuid}
-        evidence_type: {type: string, enum: [wide, plate]}
+        evidence_type: {type: string, enum: [wide, plate, vehicle_rear]}
         mime: {type: string, enum: [image/jpeg, image/png]}
         byte_size: {type: integer, maximum: 8388608}
         created_at: {type: string, format: date-time}

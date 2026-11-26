@@ -8,6 +8,7 @@ import (
 )
 
 type Config struct {
+	AdminEnabled                                   bool
 	DatabaseURL, WebOrigin, HTTPAddr               string
 	SecureCookies                                  bool
 	S3Endpoint, S3Bucket, S3AccessKey, S3SecretKey string
@@ -16,6 +17,13 @@ type Config struct {
 
 func LoadConfig() (Config, error) {
 	c := Config{DatabaseURL: os.Getenv("DATABASE_URL"), WebOrigin: os.Getenv("WEB_ORIGIN"), HTTPAddr: os.Getenv("HTTP_ADDR")}
+	if raw := os.Getenv("ADMIN_ENABLED"); raw != "" {
+		enabled, err := strconv.ParseBool(raw)
+		if err != nil {
+			return c, fmt.Errorf("ADMIN_ENABLED must be true or false")
+		}
+		c.AdminEnabled = enabled
+	}
 	if c.HTTPAddr == "" {
 		c.HTTPAddr = "127.0.0.1:8080"
 	}

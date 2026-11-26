@@ -1,16 +1,18 @@
 package main
 
 import (
-	"chuzhoe-mesto/backend/internal/app"
 	"context"
 	"errors"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"chuzhoe-mesto/backend/internal/app"
+	identitypostgres "chuzhoe-mesto/backend/internal/identity/postgres"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -41,6 +43,14 @@ func run() error {
 	defer cancel()
 	if db.Ping(ping) != nil {
 		return errors.New("database unavailable")
+	}
+	if cfg.AdminEnabled {
+		bootstrap, cancelBootstrap := context.WithTimeout(ctx, 10*time.Second)
+		err = identitypostgres.BootstrapAdmin(bootstrap, db, os.Getenv("ADMIN_EMAIL"), os.Getenv("ADMIN_PASSWORD"))
+		cancelBootstrap()
+		if err != nil {
+			return err
+		}
 	}
 	store, err := app.NewObjectStore(cfg)
 	if err != nil {

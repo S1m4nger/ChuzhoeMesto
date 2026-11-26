@@ -9,11 +9,17 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const Latest = 2
+const Latest = 5
 
 //go:embed *.sql
 var files embed.FS
-var names = map[int]string{1: "001_initial", 2: "002_evidence"}
+var names = map[int]string{
+	1: "001_initial",
+	2: "002_evidence",
+	3: "003_vehicle_rear",
+	4: "004_admin_plate_search",
+	5: "005_report_type",
+}
 
 // Run applies all pending migrations with up, or reverses only the latest applied migration with down.
 func Run(ctx context.Context, db *pgxpool.Pool, direction string) error {

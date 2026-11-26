@@ -30,3 +30,11 @@ writeFileSync(resolve(output, 'OCR-NOTICES.txt'), [
   `${russianData.name} ${russianData.version} Russian traineddata: ${russianData.license} License.`,
   'Source: https://github.com/naptha/tessdata',
 ].join('\n'))
+
+const visionPackage = resolve(root, 'node_modules/@mediapipe/tasks-vision/wasm')
+const visionOutput = resolve(output, 'vision')
+mkdirSync(visionOutput)
+for (const file of [
+  'vision_wasm_internal.js', 'vision_wasm_internal.wasm',
+  'vision_wasm_nosimd_internal.js', 'vision_wasm_nosimd_internal.wasm',
+]) cpSync(resolve(visionPackage, file), resolve(visionOutput, file))

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"chuzhoe-mesto/backend/internal/app"
+	"chuzhoe-mesto/backend/internal/evidence/postgres"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -25,7 +26,7 @@ func main() {
 		log.Fatal("database configuration invalid")
 	}
 	defer db.Close()
-	if err = app.CleanupEvidence(ctx, db, store); err != nil {
+	if err = postgres.CleanupEvidence(ctx, db, store); err != nil {
 		log.Fatal("cleanup incomplete; retry required")
 	}
 	log.Print("evidence cleanup completed")

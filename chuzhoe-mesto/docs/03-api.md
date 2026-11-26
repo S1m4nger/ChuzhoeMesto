@@ -8,7 +8,7 @@ Prefix `/api/v1`. HTTPS required beyond localhost. JSON except upload/export. Se
 | POST | `/auth/login` | anon | Login |
 | POST | `/auth/logout` | logged in | Revoke session |
 | GET | `/me` | logged in | Own profile/permissions |
-| POST | `/cases` | reporter | Create draft |
+| POST | `/cases` | reporter | Create draft with a type selected for stopping or parking |
 | GET | `/cases` | reporter | Own history only |
 | GET | `/cases/{id}` | owner/scoped staff | Detail; staff access audited |
 | PATCH | `/cases/{id}` | owner while draft | Update manual plate/address/details |
@@ -20,11 +20,13 @@ Prefix `/api/v1`. HTTPS required beyond localhost. JSON except upload/export. Se
 | GET | `/admin/cases` | scoped moderator/admin | Server-side filtered/paged results |
 | GET | `/admin/cases/{id}` | scoped moderator/admin | Case detail; audited |
 | PATCH | `/admin/cases/{id}/review` | scoped moderator/admin | Internal review state |
-| GET | `/admin/stats` | admin/analyst | Aggregates with disclosure control |
+| GET | `/admin/me` | admin/global | Session and dashboard access check |
+| POST | `/admin/statistics` | admin/global | Audited aggregates by period, address and radius |
+| POST | `/admin/search` | admin/global | Audited lookup by user UUID/name and exact saved plate |
 | POST | `/admin/exports` | export permission | Asynchronous, audited, bounded export |
 | GET | `/admin/audit` | audit permission | Audit log, paginated |
 
-## Admin list query
+## Planned admin list query
 `GET /api/v1/admin/cases?plate=А123ВС86&address=Ленина&creator_id=uuid&status=ready&from=2026-11-01&to=2026-11-23&sort=created_at&order=desc&limit=30&cursor=...`
 
 Allowed `sort`: `created_at`, `captured_at`, `plate_normalized`, `address_normalized`, `creator_display`, `status`, `updated_at`. Sort allowlist used to avoid SQL injection. `plate` requires permission, rate limiting and exact match by default. Response does not expose precise GPS/contact data in rows unless role requires it.

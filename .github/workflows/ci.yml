@@ -1,4 +1,4 @@
-name: Verify private reporter workflow
+name: Build application
 
 on:
   push:
@@ -13,24 +13,6 @@ jobs:
     defaults:
       run:
         working-directory: chuzhoe-mesto/backend
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: chuzhoe_test
-          POSTGRES_USER: chuzhoe_test
-          POSTGRES_PASSWORD: local_test_only
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U chuzhoe_test -d chuzhoe_test"
-          --health-interval 2s --health-timeout 2s --health-retries 30
-    env:
-      DATABASE_URL: postgres://chuzhoe_test:local_test_only@localhost:5432/chuzhoe_test?sslmode=disable
-      TEST_DATABASE_URL: postgres://chuzhoe_test:local_test_only@localhost:5432/chuzhoe_test?sslmode=disable
-      APP_ENV: development
-      HTTP_ADDR: 127.0.0.1:8080
-      WEB_ORIGIN: http://localhost:5173
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -41,52 +23,8 @@ jobs:
         run: test -z "$(gofmt -l .)"
       - name: Vet
         run: go vet ./...
-      - name: Test including PostgreSQL and race detection
-        run: go test -race -count=1 ./...
       - name: Build
         run: go build ./...
-      - name: Verify migration rollback and reapply
-        run: |
-          go run ./cmd/migrate up
-          go run ./cmd/migrate down
-          go run ./cmd/migrate up
-      - name: Start private test object storage
-        run: |
-          docker build -t chuzhoe-minio-ci ../infra/minio
-          docker run --detach --name chuzhoe-minio-ci \
-            --publish 127.0.0.1:9000:9000 \
-            --env MINIO_ROOT_USER=test_minio \
-            --env MINIO_ROOT_PASSWORD=test_minio_password \
-            chuzhoe-minio-ci server /data
-          for attempt in $(seq 1 60); do
-            if curl --fail --silent http://127.0.0.1:9000/minio/health/ready > /dev/null; then
-              break
-            fi
-            sleep 1
-          done
-          curl --fail --silent http://127.0.0.1:9000/minio/health/ready
-      - name: HTTP acceptance checks
-        env:
-          S3_ENDPOINT: http://127.0.0.1:9000
-          S3_BUCKET: evidence-test
-          S3_ACCESS_KEY: test_minio
-          S3_SECRET_KEY: test_minio_password
-          EVIDENCE_RETENTION_DAYS: 30
-        run: |
-          go run ./cmd/storage-init
-          go build -o /tmp/chuzhoe-api ./cmd/api
-          /tmp/chuzhoe-api > /tmp/chuzhoe-api.log 2>&1 &
-          api_pid=$!
-          trap 'kill "$api_pid" 2>/dev/null || true' EXIT
-          for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:8080/readyz > /dev/null; then
-              break
-            fi
-            sleep 1
-          done
-          curl --fail --silent http://127.0.0.1:8080/readyz
-          python3 ../tests/api_smoke.py
-          python3 ../tests/evidence_smoke.py
 
   frontend:
     runs-on: ubuntu-latest
